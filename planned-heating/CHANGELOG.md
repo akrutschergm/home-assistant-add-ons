@@ -6,7 +6,7 @@
 
 ### Added
 
-- Home Assistant sidebar page lists calendar entries and tado° heating timelines for today and the following two days.
+- Home Assistant sidebar page shows a seven-day heating overview and the selected day's calendar entries and room timelines.
 - Button on that page reloads calendars and writes tado° only when those calendars changed.
 
 ### Changed

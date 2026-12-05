@@ -20,9 +20,12 @@ from services.overview import (
     RoomTimeline,
     TimelineSegment,
     build_overview,
+    day_peak,
     entries_for_day,
     format_day_heading,
+    format_peak,
     format_timestamp,
+    format_week_range,
     segments_from_schedule,
     temperature_color,
 )
@@ -46,6 +49,13 @@ class OverviewFormattingTest(unittest.TestCase):
 
     def test_day_heading_and_timestamp_use_german_labels(self):
         self.assertEqual(format_day_heading(date(2026, 12, 5)), "Samstag, 5. Dezember 2026")
+        self.assertEqual(
+            format_week_range(date(2026, 12, 5), date(2026, 12, 11)),
+            "Samstag, 5. Dezember - Freitag, 11. Dezember",
+        )
+        self.assertEqual(format_peak(21), "21°")
+        self.assertEqual(format_peak(18.5), "18.5°")
+        self.assertEqual(format_peak(None), "Aus")
         moment = datetime(2026, 12, 5, 14, 22, tzinfo=tz.tzlocal())
         self.assertEqual(format_timestamp(moment), "5. Dez 2026, 14:22")
         self.assertEqual(format_timestamp(None), "noch nie")
@@ -113,9 +123,12 @@ class OverviewEntriesTest(unittest.TestCase):
             overview = build_overview(config, directory, UiStatus(), running=False, today=MONDAY)
 
         self.assertEqual(overview.days[0].heading, "Montag, 7. Dezember 2026")
-        self.assertEqual(len(overview.days), 3)
+        self.assertEqual(len(overview.days), 7)
         self.assertEqual(overview.days[1].heading, "Dienstag, 8. Dezember 2026")
         self.assertEqual(overview.days[2].heading, "Mittwoch, 9. Dezember 2026")
+        self.assertEqual(overview.days[6].heading, "Sonntag, 13. Dezember 2026")
+        self.assertEqual(day_peak(overview.days[0].rooms), 20.0)
+        self.assertIsNone(day_peak(overview.days[1].rooms))
         monday = overview.days[0].entries
         self.assertEqual([(entry.title, entry.when, entry.calendars) for entry in monday], [
             ("Chor", "10:00–11:00", ("Saal",)),
@@ -176,6 +189,17 @@ class TimelineSegmentTest(unittest.TestCase):
         self.assertEqual(temperature_color(25), "#FF7700")
         self.assertEqual(temperature_color(20), "#FFB900")
 
+    def test_peak_uses_the_hottest_block_of_any_room(self):
+        rooms = (
+            RoomTimeline("Wohnzimmer", (
+                TimelineSegment(40, False, "15.0°", "#2FBE7D", 15),
+                TimelineSegment(60, True, "Aus", None, 0),
+            )),
+            RoomTimeline("Küche", (TimelineSegment(100, False, "21.0°", "#FFAD00", 21),)),
+            RoomTimeline("Flur", None),
+        )
+        self.assertEqual(day_peak(rooms), 21)
+
 
 class RenderPageTest(unittest.TestCase):
 
@@ -215,11 +239,19 @@ class RenderPageTest(unittest.TestCase):
         self.assertIn(">0:00</span><span>8:00</span><span>16:00</span><span>24:00</span>", page)
         self.assertIn("20.0°", page)
         self.assertIn(">Aus</span>", page)
+        self.assertIn("Montag, 7. Dezember - Sonntag, 13. Dezember", page)
+        self.assertIn('data-date="2026-12-07" aria-pressed="true"', page)
+        self.assertIn('data-date="2026-12-12" aria-pressed="false"', page)
+        self.assertIn('style="grid-column:6;grid-row:2"', page)
+        self.assertIn('style="grid-column:1;grid-row:3"', page)
+        self.assertIn('class="day-detail" data-date="2026-12-07"', page)
+        self.assertIn('data-date="2026-12-08" hidden', page)
 
 
 def _with_entry(overview):
     day = overview.days[0]
     titled = DayOverview(
+        day=day.day,
         heading=day.heading,
         entries=(CalendarEntry(18 * 60, 20 * 60, "a<b>c", ("Raum A", "Raum B")),),
         rooms=(

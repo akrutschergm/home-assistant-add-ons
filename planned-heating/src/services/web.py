@@ -7,7 +7,16 @@ from aiohttp import web
 from models.settings import CoreSettings
 from services.activity import Activity
 from services.core import Message
-from services.overview import Overview, build_overview, format_timestamp
+from services.overview import (
+    WEEKDAY_SHORT,
+    Overview,
+    build_overview,
+    day_peak,
+    format_peak,
+    format_timestamp,
+    format_week_range,
+    temperature_color,
+)
 from services.uistatus import UiStatusStore
 
 
@@ -122,7 +131,9 @@ def render_page(overview: Overview, ingress_path: str = "") -> str:
     if overview.last_error:
         error = f'<p class="error">Aktualisierung fehlgeschlagen: {escape(overview.last_error)}</p>'
 
-    days = "\n".join(_render_day(day) for day in overview.days)
+    selected = overview.days[0].day if overview.days else None
+    week = _render_week(overview.days)
+    days = "\n".join(_render_day(day, day.day == selected) for day in overview.days)
     return f"""<!DOCTYPE html>
 <html lang="de">
 <head>
@@ -153,7 +164,7 @@ h1 {{ font-size: 1.35rem; margin: 0 0 0.8rem; }}
 h2 {{ font-size: 1.15rem; margin: 1.6rem 0 0.6rem; }}
 h3 {{ font-size: 0.95rem; margin: 0.9rem 0 0.4rem; color: var(--muted); font-weight: 650; }}
 .status {{ margin: 0.15rem 0; }}
-button {{
+#refresh {{
   margin-top: 0.7rem;
   background: #1d4e89;
   color: #fff;
@@ -163,7 +174,47 @@ button {{
   font: inherit;
   cursor: pointer;
 }}
-button:disabled {{ opacity: 0.55; cursor: default; }}
+#refresh:disabled {{ opacity: 0.55; cursor: default; }}
+.week-range {{ margin: 1.3rem 0 0.7rem; font-size: 1.05rem; font-weight: 700; }}
+.week-grid {{
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  column-gap: 2px;
+  row-gap: 0.35rem;
+}}
+.dow {{
+  grid-row: 1;
+  text-align: center;
+  color: #8a8a8a;
+  font-size: 0.85rem;
+}}
+.week-day {{
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
+  color: inherit;
+}}
+.week-day .temp {{
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 2.75rem;
+  border-radius: 2px;
+  font-weight: 650;
+  color: #fff;
+}}
+.week-day.off .temp {{
+  background: #d9d9d9;
+  color: #5a5a5a;
+  font-weight: 400;
+}}
+.week-day.is-selected .temp {{
+  outline: 2px solid var(--ink);
+  outline-offset: 1px;
+}}
 .error {{ color: var(--danger); margin: 0.7rem 0 0; }}
 .events {{ margin: 0; padding-left: 1.15rem; }}
 .events li {{ margin: 0.2rem 0; }}
@@ -217,10 +268,35 @@ button:disabled {{ opacity: 0.55; cursor: default; }}
   <p class="status">tado° aktualisiert: <strong id="tado">{escape(format_timestamp(overview.tado_updated_at))}</strong></p>
   <button id="refresh" type="button"{disabled}>Jetzt aktualisieren</button>
   {error}
+  {week}
   {days}
 </main>
 <script>
 const button = document.getElementById("refresh");
+const weekDays = document.querySelectorAll(".week-day");
+const details = document.querySelectorAll(".day-detail");
+function selectDay(iso) {{
+  let found = false;
+  details.forEach((section) => {{
+    const match = section.dataset.date === iso;
+    section.hidden = !match;
+    if (match) found = true;
+  }});
+  if (!found) return;
+  weekDays.forEach((item) => {{
+    const match = item.dataset.date === iso;
+    item.classList.toggle("is-selected", match);
+    item.setAttribute("aria-pressed", match ? "true" : "false");
+  }});
+  try {{ sessionStorage.setItem("heizplan-day", iso); }} catch (error) {{}}
+}}
+weekDays.forEach((item) => {{
+  item.addEventListener("click", () => selectDay(item.dataset.date));
+}});
+try {{
+  const stored = sessionStorage.getItem("heizplan-day");
+  if (stored) selectDay(stored);
+}} catch (error) {{}}
 async function poll() {{
   try {{
     const response = await fetch("api/overview");
@@ -256,7 +332,39 @@ if (document.body.dataset.running === "true") {{
 """
 
 
-def _render_day(day) -> str:
+def _render_week(days) -> str:
+    if not days:
+        return ""
+    placed = {item.day.weekday(): item for item in days}
+    labels = []
+    cells = []
+    for index in range(7):
+        item = placed.get(index)
+        if item is None:
+            continue
+        column = index + 1
+        row = 2 if index >= 5 else 3
+        labels.append(f'<span class="dow" style="grid-column:{column}">{WEEKDAY_SHORT[index]}</span>')
+        peak = day_peak(item.rooms)
+        selected = item.day == days[0].day
+        kind = "off" if peak is None else "on"
+        band = "weekend" if index >= 5 else "weekday"
+        chosen = " is-selected" if selected else ""
+        background = "" if peak is None else f" style=\"background:{temperature_color(peak)}\""
+        cells.append(
+            f'<button type="button" class="week-day {kind} {band}{chosen}" '
+            f'style="grid-column:{column};grid-row:{row}" '
+            f'data-date="{item.day.isoformat()}" aria-pressed="{"true" if selected else "false"}">'
+            f'<span class="temp"{background}>{escape(format_peak(peak))}</span></button>'
+        )
+    heading = escape(format_week_range(days[0].day, days[-1].day))
+    return (
+        f'<section class="week"><h2 class="week-range">{heading}</h2>'
+        f'<div class="week-grid">{"".join(labels)}{"".join(cells)}</div></section>'
+    )
+
+
+def _render_day(day, selected: bool) -> str:
     if day.entries:
         items = "\n".join(
             "<li><span class=\"when\">"
@@ -269,7 +377,8 @@ def _render_day(day) -> str:
         events = "<p class=\"empty\">Keine Termine.</p>"
 
     rooms = "\n".join(_render_room(room) for room in day.rooms)
-    return f"""<section>
+    hidden = "" if selected else " hidden"
+    return f"""<section class="day-detail" data-date="{day.day.isoformat()}"{hidden}>
   <h2>{escape(day.heading)}</h2>
   <h3>Termine</h3>
   {events}

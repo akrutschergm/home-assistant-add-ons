@@ -16,6 +16,7 @@ from services.uistatus import UiStatus
 
 
 WEEKDAYS = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"]
+WEEKDAY_SHORT = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"]
 MONTHS = [
     "Januar", "Februar", "März", "April", "Mai", "Juni",
     "Juli", "August", "September", "Oktober", "November", "Dezember",
@@ -43,6 +44,7 @@ class TimelineSegment:
     off: bool
     label: str
     color: Optional[str] = None
+    temperature: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -53,6 +55,7 @@ class RoomTimeline:
 
 @dataclass(frozen=True)
 class DayOverview:
+    day: date
     heading: str
     entries: tuple[CalendarEntry, ...]
     rooms: tuple[RoomTimeline, ...]
@@ -75,6 +78,35 @@ def format_clock(minutes: int) -> str:
 
 def format_day_heading(day: date) -> str:
     return f"{WEEKDAYS[day.weekday()]}, {day.day}. {MONTHS[day.month - 1]} {day.year}"
+
+
+def format_week_range(first: date, last: date) -> str:
+    start = f"{WEEKDAYS[first.weekday()]}, {first.day}. {MONTHS[first.month - 1]}"
+    end = f"{WEEKDAYS[last.weekday()]}, {last.day}. {MONTHS[last.month - 1]}"
+    if first.year != last.year:
+        return f"{start} {first.year} - {end} {last.year}"
+    return f"{start} - {end}"
+
+
+def format_peak(temperature: Optional[float]) -> str:
+    if temperature is None or temperature < 5.0:
+        return "Aus"
+    if temperature == int(temperature):
+        return f"{int(temperature)}°"
+    return f"{temperature:.1f}°"
+
+
+def day_peak(rooms: tuple[RoomTimeline, ...]) -> Optional[float]:
+    peak = None
+    for room in rooms:
+        if not room.segments:
+            continue
+        for segment in room.segments:
+            if segment.off or segment.temperature < 5.0:
+                continue
+            if peak is None or segment.temperature > peak:
+                peak = segment.temperature
+    return peak
 
 
 def format_timestamp(moment: Optional[datetime]) -> str:
@@ -130,7 +162,8 @@ def segments_from_schedule(schedule: DailySchedule) -> tuple[TimelineSegment, ..
         label = "Aus" if off else f"{block.temperature:.1f}°"
         width = (end_minute - start_minute) / (24 * 60) * 100
         color = None if off else temperature_color(block.temperature)
-        segments.append(TimelineSegment(width_percent=width, off=off, label=label, color=color))
+        segments.append(TimelineSegment(
+            width_percent=width, off=off, label=label, color=color, temperature=block.temperature))
     return tuple(segments)
 
 
@@ -177,7 +210,7 @@ def build_overview(
     today: date = None,
 ) -> Overview:
     today = today or datetime.now().astimezone().date()
-    shown_days = tuple(today + timedelta(days=offset) for offset in range(3))
+    shown_days = tuple(today + timedelta(days=offset) for offset in range(7))
     directory = data_dir or "./.cache"
 
     sources = [
@@ -188,6 +221,7 @@ def build_overview(
     home = _read_home_schedules(os.path.join(directory, "tado_schedules.json"))
     days = tuple(
         DayOverview(
+            day=day,
             heading=format_day_heading(day),
             entries=entries_for_day(sources, day),
             rooms=_rooms_for_day(config, home, day),
