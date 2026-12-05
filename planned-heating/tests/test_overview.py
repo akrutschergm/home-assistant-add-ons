@@ -242,10 +242,31 @@ class RenderPageTest(unittest.TestCase):
         self.assertIn("Montag, 7. Dezember - Sonntag, 13. Dezember", page)
         self.assertIn('data-date="2026-12-07" aria-pressed="true"', page)
         self.assertIn('data-date="2026-12-12" aria-pressed="false"', page)
+        self.assertIn('style="grid-column:1;grid-row:2"', page)
         self.assertIn('style="grid-column:6;grid-row:2"', page)
-        self.assertIn('style="grid-column:1;grid-row:3"', page)
+        self.assertIn('style="grid-column:7;grid-row:2"', page)
+        self.assertNotIn("grid-row:3", page)
         self.assertIn('class="day-detail" data-date="2026-12-07"', page)
         self.assertIn('data-date="2026-12-08" hidden', page)
+
+    def test_sunday_keeps_today_above_the_following_week(self):
+        sunday = date(2026, 12, 6)
+        with tempfile.TemporaryDirectory() as directory:
+            overview = build_overview(
+                CoreSettings(assignments=[]),
+                directory,
+                UiStatus(),
+                running=False,
+                today=sunday,
+            )
+
+        page = render_page(overview)
+
+        self.assertIn("Sonntag, 6. Dezember - Samstag, 12. Dezember", page)
+        self.assertIn('style="grid-column:7;grid-row:2"', page)
+        self.assertIn('style="grid-column:1;grid-row:3"', page)
+        self.assertIn('style="grid-column:6;grid-row:3"', page)
+        self.assertIn('data-date="2026-12-06" aria-pressed="true"', page)
 
 
 def _with_entry(overview):

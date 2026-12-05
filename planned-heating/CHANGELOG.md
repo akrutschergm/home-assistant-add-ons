@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.6.1
+
+2026-12-05
+
+### Fixed
+
+- Week overview shows today and the next six calendar days, in one row when that window starts on Monday.
+
 ## 0.6.0
 
 2026-12-05
