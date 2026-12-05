@@ -1,4 +1,5 @@
 import asyncio
+from datetime import timedelta
 from html import escape
 import logging
 
@@ -336,6 +337,8 @@ def _render_week(days) -> str:
     if not days:
         return ""
     placed = {item.day.weekday(): item for item in days}
+    start = days[0].day
+    next_monday = start + timedelta(days=(7 - start.weekday()) % 7)
     labels = []
     cells = []
     for index in range(7):
@@ -343,7 +346,7 @@ def _render_week(days) -> str:
         if item is None:
             continue
         column = index + 1
-        row = 2 if index >= 5 else 3
+        row = 2 if next_monday == start or item.day < next_monday else 3
         labels.append(f'<span class="dow" style="grid-column:{column}">{WEEKDAY_SHORT[index]}</span>')
         peak = day_peak(item.rooms)
         selected = item.day == days[0].day
