@@ -1,0 +1,26 @@
+---
+description: Layout, runtime, and conventions for the Planned Heating Home Assistant add-on
+alwaysApply: true
+---
+
+# Planned Heating add-on
+
+Single add-on repo: Planned Heating with Tado°. It writes tado° heating schedules from fixed weekly schedules, iCal files/URLs, and ChurchTools resource bookings. Maintainer: Andreas Krutscher. Remote: `https://github.com/akrutschergm/planned-heating-with-tado-ha-add-on`.
+
+- Python 3.9–3.11. Current version **0.5.9** in `planned-heating/config.yaml` and `planned-heating/CHANGELOG.md`. Bump both together.
+- Add-on slug `planned_heating`. Manifest and option schema: `planned-heating/config.yaml`. Sample runtime config: `planned-heating/config/sample.yaml`. Local debug config `planned-heating/config/home.yaml` is not in git (see `.vscode/launch.json`).
+- Image copies `planned-heating/src/` to `/code`, so imports are top-level (`services`, `adapter`, `models`), not a package. `run.sh` starts `python3 /code/main.py -c /data/options.json -d /data --log-level …`.
+- CLI: `-c/--config-file` (`.json`, `.yaml`, `.yml`), `-d/--data-dir` (must already exist; default `./.cache`), `--log-level`, `-l/--log-file`.
+- Local venv: `python -m venv .venv` then `pip install -r planned-heating/requirements.txt`. Tests are **unittest**, not pytest. Pattern `test_*.py` under `planned-heating/tests`. Tests insert `planned-heating/src` on `sys.path`. `test_main.py` is empty.
+- HA dev container (`.devcontainer`): task **Start Home Assistant**, UI at `http://localhost:7123`. Add-ons in the repo root show up as the local add-on repository.
+- `config.yaml` declares port `8000/tcp`. The Python process does not listen on it.
+
+Do not commit `.venv`, `.cache`, logs, or `config/home.yaml`.
+
+## GitFlow
+
+Manage this repo with GitFlow. `main` is the released add-on. `develop` is the integration branch. Do not commit feature work on `main`.
+
+- `feature/<name>` from `develop`, merge back into `develop`.
+- `release/<version>` from `develop`, merge into `main` and `develop`. Tag the release on `main`.
+- `hotfix/<name>` from `main`, merge into `main` and `develop`. Tag the fix on `main`.
