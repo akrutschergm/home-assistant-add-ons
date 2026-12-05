@@ -16,8 +16,9 @@ class ResourceBookingsRetriever:
     ct: ChurchTools = None
     cached_resources: Optional[list[any]] = None
 
-    def __init__(self, settings: ChurchToolsSettings):
+    def __init__(self, settings: ChurchToolsSettings, data_dir: str = None):
         self.settings = settings
+        self.data_dir = data_dir or "./.cache"
 
         self.ct = ChurchTools(settings.url)
         self.ct.login(settings.username, settings.password)
@@ -101,7 +102,7 @@ class ResourceBookingsRetriever:
 
 
     def all_resources_events_cache_file_name(self) -> str:
-        return './.cache/churchtools_resource_events.json'
+        return os.path.join(self.data_dir, "churchtools_resource_events.json")
 
     def read_all_resources_events_from_cache(self) -> AllCalendarEvents:
 

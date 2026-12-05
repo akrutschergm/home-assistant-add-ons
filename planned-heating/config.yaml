@@ -1,7 +1,7 @@
 ---
 name: "Planned heating with Tado°"
 description: "Continuously sets tado° heating shedules according to ChurchTools resource bookings."
-version: "0.5.11"
+version: "0.6.0"
 slug: "planned_heating"
 init: false
 arch:
@@ -62,5 +62,7 @@ schema:
         - str
   log_level: "list(DEBUG|INFO|WARNING|ERROR|CRITICAL)"
 startup: services
-ports:
-  8000/tcp: 8000
+ingress: true
+ingress_port: 8000
+panel_icon: "mdi:radiator"
+panel_title: "Heizplan"

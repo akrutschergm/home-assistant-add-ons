@@ -1,5 +1,23 @@
 # Home Assistant add-ons
 
-Provides the Planned Heating with Tado° Home Assistant Add-on
+Repository for the **Planned Heating with Tado°** add-on. It writes tado° heating schedules from fixed weekly schedules, iCal files or URLs, and ChurchTools resource bookings.
 
-Runs with Python 3.9 to 3.11.
+Add this repository in Home Assistant under **Settings → Add-ons → Add-on store → ⋮ → Repositories**:
+
+```
+https://github.com/akrutschergm/planned-heating-with-tado-ha-add-on
+```
+
+The add-on lives in [`planned-heating`](planned-heating/). Configuration schema: [`planned-heating/config.yaml`](planned-heating/config.yaml). Sample config: [`planned-heating/config/sample.yaml`](planned-heating/config/sample.yaml). Changelog: [`planned-heating/CHANGELOG.md`](planned-heating/CHANGELOG.md).
+
+Local setup needs **Python 3.11–3.15**. On Windows:
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\activate
+pip install -r .\planned-heating\requirements.txt
+```
+
+How to run and test it: [CONTRIBUTING.md](CONTRIBUTING.md).
+
+Maintainer: Andreas Krutscher. License: MIT.

@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.6.0
+
+2026-12-05
+
+### Added
+
+- Home Assistant sidebar page shows a seven-day heating overview and the selected day's calendar entries and room timelines.
+- Button on that page reloads calendars and writes tado° only when those calendars changed.
+
+### Changed
+
+- Update the pinned Python packages. Local setup needs Python 3.11–3.15.
+- Store ChurchTools bookings in the data directory.
+- Serve the web UI on port 8000 inside the add-on. The port is no longer published on the host.
+
+### Fixed
+
+- A schedule block rejects a temperature outside 0.0 or 5.0–25.0.
+
 ## 0.5.11
 
 2026-12-05
@@ -18,69 +37,127 @@
 
 ## 0.5.9
 
-- Fixed schedule calculation issue with overnight events and timezone mismatch
-- Now rounds schedule begin and end time to 5 minutes
+2026-01-05
+
+### Changed
+
+- Round schedule begin and end times to 5 minutes.
+
+### Fixed
+
+- Schedule calculation for overnight events when the timezone does not match.
 
 ## 0.5.8
 
-- New: Added log_level config option
+2026-01-01
+
+### Added
+
+- Config option `log_level`.
 
 ## 0.5.7
 
-- New: Save tado refresh token, cached schedules and iCal data in persistent data folder
-- New: Cache folder can be set by argument also on non-HA installations.
+2025-12-05
+
+### Added
+
+- Save the tado refresh token, cached schedules, and iCal data in the persistent data folder.
+- Set the cache folder by argument on installations outside Home Assistant.
 
 ## 0.5.6
 
-- New: Use refresh token for tado login
+2025-12-01
+
+### Added
+
+- Use a refresh token for the tado login.
 
 ## 0.5.5
 
-- Fixed tado day type
+2025-11-30
+
+### Fixed
+
+- tado day type.
 
 ## 0.5.4
 
-- Fixed updating tado zones
+2025-11-30
+
+### Fixed
+
+- Updating tado zones.
 
 ## 0.5.3
 
-- Fixed: Convert iCal event to local time
+2025-11-29
+
+### Fixed
+
+- Convert iCal events to local time.
 
 ## 0.5.2
 
-- Changed that tado schedules are only set when updates are available
+2025-11-29
+
+### Changed
+
+- Set tado schedules only when updates are available.
 
 ## 0.5.1
 
-- Restored churchtools settings as optional settings
+2025-11-29
+
+### Fixed
+
+- ChurchTools settings are optional again.
 
 ## 0.5.0
 
-- Changed config elements - BREAKING!
-- Added fixed schedules
-- Added iCal support for files and URLs
+2025-11-29
+
+### Added
+
+- Fixed schedules.
+- iCal support for files and URLs.
+
+### Changed
+
+- **Breaking:** Config elements changed.
 
 ## 0.4.4
+
+2025-03-22
 
 - Fixed not having integrated both fixes
 
 ## 0.4.3
 
+2025-03-22
+
 - Fixed another bug when getting Tado zone ids
 
 ## 0.4.2
+
+2025-03-22
 
 - Fixed a bug when getting Tado zone ids
 
 ## 0.4.1
 
+2025-03-22
+
 - Reduced multiple API calls to get Tado zones
 
 ## 0.4.0
 
+2025-03-22
+
 - Tado device flow now replaces username and password login procedure
 
 ## 0.3.0
+
+2025-03-19
 
 - Now runs as Home Assistant add-on
 - Changed initialization of logging and added some logging

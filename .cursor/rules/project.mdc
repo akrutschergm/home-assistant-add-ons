@@ -1,0 +1,26 @@
+---
+description: Layout, runtime, and conventions for the Planned Heating Home Assistant add-on
+alwaysApply: true
+---
+
+# Planned Heating add-on
+
+Single add-on repo: Planned Heating with Tado°. It writes tado° heating schedules from fixed weekly schedules, iCal files/URLs, and ChurchTools resource bookings. Maintainer: Andreas Krutscher. Remote: `https://github.com/akrutschergm/planned-heating-with-tado-ha-add-on`.
+
+- Local setup needs Python 3.11–3.15. Current version **0.6.0**. Home Assistant shows an add-on update only when `version` in `planned-heating/config.yaml` changes. Every release adds a top section to `planned-heating/CHANGELOG.md`: heading `## x.y.z` alone, then `YYYY-MM-DD`, then only the groups `### Added`, `### Changed`, and `### Fixed`, in that order, omitting empty groups. Bullets do not repeat the group name. A breaking change starts with `**Breaking:**`. A date or brackets on the version heading makes the update dialog show the whole changelog.
+- Add-on slug `planned_heating`. Manifest and option schema: `planned-heating/config.yaml`. Sample runtime config: `planned-heating/config/sample.yaml`. Local debug config `planned-heating/config/home.yaml` is not in git (see `.vscode/launch.json`).
+- Image copies `planned-heating/src/` to `/code`, so imports are top-level (`services`, `adapter`, `models`), not a package. `run.sh` starts `python3 /code/main.py -c /data/options.json -d /data --log-level … --web-port 8000`.
+- CLI: `-c/--config-file` (`.json`, `.yaml`, `.yml`), `-d/--data-dir` (must already exist; default `./.cache`), `--log-level`, `-l/--log-file`, `--web-port` (default `8000`).
+- Local venv: `python -m venv .venv` then `pip install -r planned-heating/requirements.txt`. Tests are **unittest**, not pytest. Pattern `test_*.py` under `planned-heating/tests`. Tests insert `planned-heating/src` on `sys.path`. `test_main.py` is empty.
+- HA dev container (`.devcontainer`): task **Start Home Assistant**, UI at `http://localhost:7123`. Add-ons in the repo root show up as the local add-on repository.
+- The web UI listens on port 8000. `config.yaml` sets `ingress: true`, `ingress_port: 8000`, `panel_icon`, and `panel_title`. The port is not published on the host; Home Assistant shows the page in the sidebar.
+
+Do not commit `.venv`, `.cache`, logs, or `config/home.yaml`.
+
+## GitFlow
+
+Manage this repo with GitFlow. `main` is the released add-on. `develop` is the integration branch. Do not commit feature work on `main`.
+
+- `feature/<name>` from `develop`, merge back into `develop`.
+- `release/<version>` from `develop`, merge into `main` and `develop`. Tag the release on `main`.
+- `hotfix/<name>` from `main`, merge into `main` and `develop`. Tag the fix on `main`.

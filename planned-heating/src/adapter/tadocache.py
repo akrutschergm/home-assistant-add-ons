@@ -25,47 +25,60 @@ class CachingTadoAdapter:
         return self.tado_adapter.get_zone_name(zone_id)
 
 
-    def set_schedules_for_all_zones(self, home_schedules: HomeSchedules) -> None:
+    def set_schedules_for_all_zones(self, home_schedules: HomeSchedules) -> bool:
+        wrote = False
         if self.full_update:
-            self.tado_adapter.set_schedules_for_all_zones(home_schedules)
+            if home_schedules.schedules:
+                self.tado_adapter.set_schedules_for_all_zones(home_schedules)
+                wrote = True
         else:
             for zone_schedules in home_schedules.schedules.values():
-                self.set_schedules_for_zone(zone_schedules)
+                if self.set_schedules_for_zone(zone_schedules):
+                    wrote = True
 
         self._write_current_schedules_to_cache(home_schedules)
+        return wrote
 
 
-    def set_schedules_for_zone(self, zone_schedules: ZoneSchedules) -> None:
+    def set_schedules_for_zone(self, zone_schedules: ZoneSchedules) -> bool:
         if self.full_update:
             self.tado_adapter.set_schedules_for_zone(zone_schedules)
-        else:
-            current_schedules = self._get_current_schedules()
-            current_zone_schedules = current_schedules.schedules[zone_schedules.name] \
-                if current_schedules and zone_schedules.name in current_schedules.schedules else None
+            return True
 
-            if current_zone_schedules and zone_schedules == current_zone_schedules:
-                self.logger.info('Schedule for Tado zone "%s" (%d) is up to date.', zone_schedules.name, zone_schedules.id)
-            else:
-                for weekday in range(0, 7):
-                    schedule = zone_schedules.daily_schedules[weekday]
-                    self.set_schedule_for_zone_and_day(zone_schedules.name, zone_schedules.id, weekday, schedule)
+        current_schedules = self._get_current_schedules()
+        current_zone_schedules = current_schedules.schedules[zone_schedules.name] \
+            if current_schedules and zone_schedules.name in current_schedules.schedules else None
+
+        if current_zone_schedules and zone_schedules == current_zone_schedules:
+            self.logger.info('Schedule for Tado zone "%s" (%d) is up to date.', zone_schedules.name, zone_schedules.id)
+            return False
+
+        wrote = False
+        for weekday in range(0, 7):
+            schedule = zone_schedules.daily_schedules[weekday]
+            if self.set_schedule_for_zone_and_day(zone_schedules.name, zone_schedules.id, weekday, schedule):
+                wrote = True
+        return wrote
 
 
-    def set_schedule_for_zone_and_day(self, zone_name: str, zone_id: int, weekday: int, schedule: DailySchedule) -> None:
+    def set_schedule_for_zone_and_day(self, zone_name: str, zone_id: int, weekday: int, schedule: DailySchedule) -> bool:
         if self.full_update:
             self.tado_adapter.set_schedule_for_zone_and_day(zone_name, zone_id, weekday, schedule)
-        else:
-            current_schedules = self._get_current_schedules()
-            current_zone_schedules = current_schedules.schedules[zone_name] \
-                if current_schedules and zone_name in current_schedules.schedules else None
-            current_daily_schedule = current_zone_schedules.daily_schedules[weekday] \
-                if current_zone_schedules else None
+            return True
 
-            if current_daily_schedule and schedule == current_daily_schedule:
-                day_type = get_tado_day_type(weekday)
-                self.logger.debug('Schedule for Tado zone "%s" (%d) is up to date for %s.', zone_name, zone_id, day_type)
-            else:
-                self.tado_adapter.set_schedule_for_zone_and_day(zone_name, zone_id, weekday, schedule)
+        current_schedules = self._get_current_schedules()
+        current_zone_schedules = current_schedules.schedules[zone_name] \
+            if current_schedules and zone_name in current_schedules.schedules else None
+        current_daily_schedule = current_zone_schedules.daily_schedules[weekday] \
+            if current_zone_schedules else None
+
+        if current_daily_schedule and schedule == current_daily_schedule:
+            day_type = get_tado_day_type(weekday)
+            self.logger.debug('Schedule for Tado zone "%s" (%d) is up to date for %s.', zone_name, zone_id, day_type)
+            return False
+
+        self.tado_adapter.set_schedule_for_zone_and_day(zone_name, zone_id, weekday, schedule)
+        return True
 
 
     def _get_current_schedules(self) -> HomeSchedules:

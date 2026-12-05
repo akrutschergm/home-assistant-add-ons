@@ -2,4 +2,4 @@
 
 Continuously sets tado° heating shedules according to ChurchTools resource bookings.
 
-Runs with Python 3.9 to 3.11.
+Local setup needs Python 3.11 to 3.15.
