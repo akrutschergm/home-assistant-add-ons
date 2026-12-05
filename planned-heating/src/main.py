@@ -1,9 +1,12 @@
 from argparse import ArgumentParser, ArgumentTypeError
 import asyncio
 from datetime import time
+import services.activity
 import services.core
 import services.filewatcher
 import services.timer
+import services.uistatus
+import services.web
 import adapter.tado
 import logging, logging.handlers
 from models.settings import CoreSettings
@@ -12,6 +15,15 @@ import sys, time
 
 
 DEFAULT_DATA_DIR = os.path.normpath("./.cache")
+
+def valid_port(value: str) -> int:
+    try:
+        port = int(value)
+    except (TypeError, ValueError):
+        raise ArgumentTypeError(f"Port must be an integer: {value}")
+    if port < 1 or port > 65535:
+        raise ArgumentTypeError(f"Port out of range: {value}")
+    return port
 
 def valid_path(value: str | None) -> str:
     # If user did not provide the argument (argparse still calls type with the value),
@@ -100,6 +112,9 @@ async def main(argv):
     main_parser.add_argument('-d', '--data-dir', type=valid_path, default=None,  # type() handles the default substitution
         help="Relative path to the data directory (defaults to ./.data)."
     )
+    main_parser.add_argument('--web-port', type=valid_port, default=8000,
+        help="Port for the web UI (defaults to 8000)."
+    )
     main_args = main_parser.parse_args(argv)
 
     config_file = main_args.config_file
@@ -116,12 +131,14 @@ async def main(argv):
         polling_minutes = config.polling_minutes
 
         tado = adapter.tado.TadoAdapter(data_dir=data_dir)
+        activity = services.activity.Activity()
+        status_store = services.uistatus.UiStatusStore(data_dir)
 
         async with asyncio.TaskGroup() as tg:
             # Save a reference to the result of this function, otherwise it may get
             # garbage collected at any time, even before it’s done
             core_task = tg.create_task(
-                services.core.Service(config_file, queue, tado, data_dir)
+                services.core.Service(config_file, queue, tado, data_dir, activity, status_store)
                 .run())
 
             timer_task = tg.create_task(
@@ -130,6 +147,10 @@ async def main(argv):
 
             config_file_changes_task = tg.create_task(
                 services.filewatcher.Service(config_file, queue)
+                .run())
+
+            web_task = tg.create_task(
+                services.web.Service(queue, activity, status_store, config_file, data_dir, main_args.web_port)
                 .run())
 
             logger.info("Started at %s", time.strftime('%X'))

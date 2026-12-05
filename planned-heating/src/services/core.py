@@ -12,16 +12,20 @@ from models.events import AllCalendarEvents
 from models.schedules import DailySchedule
 from models.settings import CoreSettings
 from models.tadoschedules import ZoneSchedules, HomeSchedules
+from services.activity import Activity
+from services.uistatus import UiStatusStore
 import time
 
 
 class Message:
     config_changed: bool = False
     full_update: bool = False
+    manual_refresh: bool = False
 
-    def __init__(self, config_changed: bool = False, full_update: bool = False):
+    def __init__(self, config_changed: bool = False, full_update: bool = False, manual_refresh: bool = False):
         self.config_changed = config_changed
         self.full_update = full_update
+        self.manual_refresh = manual_refresh
 
 
 class Service:
@@ -31,17 +35,21 @@ class Service:
     tado: TadoAdapter
     data_dir: str
 
-    def __init__(self, config_file: str, queue: asyncio.Queue, tado: TadoAdapter, data_dir: str = None):
+    def __init__(self, config_file: str, queue: asyncio.Queue, tado: TadoAdapter, data_dir: str = None,
+                 activity: Activity = None, status_store: UiStatusStore = None):
         self.config_file = config_file
         self.queue = queue
         self.tado = tado
         self.data_dir = data_dir
+        self.activity = activity if activity is not None else Activity()
+        self.status_store = status_store if status_store is not None else UiStatusStore(data_dir)
 
     async def run(self):
         try:
             while True:
                 # Get a "work item" out of the queue.
                 msg = await self.queue.get()
+                self.activity.begin(msg.manual_refresh)
 
                 # Wait until the queue is fully processed.
                 started_at = time.monotonic()
@@ -49,7 +57,8 @@ class Service:
                     config = CoreSettings.load_from(self.config_file)
 
                     self.logger.debug('Starting work, message: %s', msg)
-                    Worker(config, self.tado, self.data_dir).execute(msg)
+                    wrote_to_tado = Worker(config, self.tado, self.data_dir).execute(msg)
+                    self.status_store.record_success(wrote_to_tado)
 
                     duration = time.monotonic() - started_at
                     self.logger.debug('Finished work after %.2f seconds', duration)
@@ -57,9 +66,15 @@ class Service:
                 except Exception as e:
                     duration = time.monotonic() - started_at
                     self.logger.exception('Failed work after %.2f seconds with: %s', duration, e)
+                    try:
+                        self.status_store.record_failure(e)
+                    except Exception:
+                        self.logger.exception('Could not store the UI status')
 
-                # Notify the queue that the "work item" has been processed.
-                self.queue.task_done()
+                finally:
+                    self.activity.end()
+                    # Notify the queue that the "work item" has been processed.
+                    self.queue.task_done()
 
         except asyncio.CancelledError:
             pass
@@ -76,7 +91,7 @@ class Worker:
         self.tado = tado
         self.data_dir = data_dir
 
-    def execute(self, message: Message):
+    def execute(self, message: Message) -> bool:
 
         from_date = datetime.now().date()
         to_date = from_date + timedelta(days=6)
@@ -103,7 +118,7 @@ class Worker:
         if self.settings.churchtools and self.settings.churchtools.url:
             potential_resource_names = reduce(lambda acc, a: acc.union(set(a.calendar_names)), self.settings.assignments, set()) 
             all_resources_events, resources_having_updates = \
-                adapter.churchtools.ResourceBookingsRetriever(self.settings.churchtools) \
+                adapter.churchtools.ResourceBookingsRetriever(self.settings.churchtools, data_dir=self.data_dir) \
                     .retrieve_events(potential_resource_names, from_date, to_date)
             if resources_having_updates:
                 having_updates = resources_having_updates
@@ -120,16 +135,16 @@ class Worker:
                 self.logger.info('Tado zones that need to be updated due to Calendar updates: %s', zones_outdated)
             else:
                 self.logger.debug('No Calendar has relevant updates. All Tado zones are up to date.')
-                return
+                return False
         else:
             self.logger.debug('No Calendar has updates. All Tado zones are up to date.')
-            return
+            return False
 
         # generate weekly schedules for all zones
         tado = CachingTadoAdapter(self.tado, data_dir=self.data_dir, full_update=message.full_update)
         home_schedules = self.generate_schedules_for_all_zones(all_events, from_date, tado)
         self.logger.debug('Updated set of schedules: %s', home_schedules)
-        tado.set_schedules_for_all_zones(home_schedules)
+        return tado.set_schedules_for_all_zones(home_schedules)
 
 
     def generate_schedules_for_all_zones(self, all_resources_events: AllCalendarEvents, from_date: date, tado: TadoAdapter) -> HomeSchedules:
