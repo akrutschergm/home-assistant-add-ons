@@ -74,3 +74,48 @@ python -m unittest discover -s planned-heating/tests -p "test_*.py" -v
 ```
 
 The workspace settings already discover these tests with unittest.
+
+## Version and changelog
+
+Home Assistant offers an add-on update when `version` in `planned-heating/config.yaml` differs from the installed add-on. Bump that field for every release. The Supervisor does not read the changelog to decide that an update exists.
+
+The same release needs a new section at the top of `planned-heating/CHANGELOG.md`. The Supervisor publishes that file from the add-on folder. The update dialog then cuts out the notes between the offered version and the installed one. Home Assistant Core matches the start of that slice with `^#* <version>` followed by a newline (`homeassistant/components/hassio/update.py`, `async_release_notes`). The heading is therefore the bare version and nothing else:
+
+```markdown
+## 0.5.9
+
+2026-01-05
+
+### Added
+
+- Config option `log_level`.
+
+### Changed
+
+- **Breaking:** Config elements changed.
+
+### Fixed
+
+- Schedule calculation for overnight events when the timezone does not match.
+```
+
+Put the release date on the next line as `YYYY-MM-DD`. Newest version first. The heading version and `config.yaml` use the same number.
+
+Under the date, group every bullet under exactly one of these headings, in this order. Leave out a heading that has no bullets.
+
+- `### Added` — a new option or behavior.
+- `### Changed` — a change to existing behavior. Start the bullet with `**Breaking:**` when an existing config or behavior is incompatible.
+- `### Fixed` — a defect correction.
+
+The bullet states the change once. It does not repeat the group name (`New:`, `Changed`, `Fixed:`). Entries before 0.5.0 stay in their original form.
+
+These headings do not match, so the dialog falls back to the whole file:
+
+```markdown
+## [0.5.9] - 2026-01-05
+## 0.5.9 (2026-01-05)
+```
+
+The [add-on presentation docs](https://developers.home-assistant.io/docs/add-ons/presentation/) point at Keep a Changelog. That site uses the bracketed heading above. This repository keeps the bare heading so the update dialog can slice one release, and keeps the date on the following line.
+
+Dates from 0.3.0 upward come from the version-bump commits and the git tags. 0.1.0 and 0.2.0 were already listed when this repository gained the add-on, and it has no release date for them. Every newer version gets a date.
