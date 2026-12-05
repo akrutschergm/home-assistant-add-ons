@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.5.11
+
+2026-12-05
+
+### Fixed
+
+- Pin the Home Assistant base image so the add-on builds on Supervisor 2026.04 and newer.
+
 ## 0.5.10
 
 2026-12-05
