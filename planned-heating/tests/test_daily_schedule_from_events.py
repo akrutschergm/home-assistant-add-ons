@@ -173,6 +173,40 @@ class TestDailyScheduleFromEvents(unittest.TestCase):
         self.assertIn(":", schedule_str)
         self.assertIn("°C", schedule_str)
 
+    def test_repeated_brunch_and_overnight_party_keeps_the_full_day(self):
+        """A shorter repeated booking must not cut a warm block off before midnight.
+
+        On 2026-12-05 the iCal cache has Brunch4Kids (09:30–13:00) and
+        Private Feier (14:00 until 06:00 the next day) on Saal, Kleiner Saal
+        and Küche. Zones that listen to all three calendars therefore insert
+        each booking three times. earlystart 03:00 pulls the party back to
+        11:00, so it joins the brunch and runs until midnight. A later copy
+        of the brunch must leave that warm block intact.
+        """
+        brunch = Event(
+            start=datetime.fromisoformat("2026-12-05T09:30:00+01:00"),
+            end=datetime.fromisoformat("2026-12-05T13:00:00+01:00"),
+            name="Brunch4Kids")
+        party = Event(
+            start=datetime.fromisoformat("2026-12-05T14:00:00+01:00"),
+            end=datetime.fromisoformat("2026-12-06T06:00:00+01:00"),
+            name="Private Feier")
+        events = []
+        for _ in range(3):
+            events.append(brunch)
+            events.append(party)
+
+        expected_blocks = {
+            time(0, 0): Block(start=time(0, 0), end=time(6, 30), temperature=0.0),
+            time(6, 30): Block(start=time(6, 30), end=time(0, 0), temperature=19.0),
+        }
+        self.run_test(
+            date(2026, 12, 5), expected_blocks, events,
+            warm=19.0, cold=0.0, earlystart=time(3, 0))
+        self.run_test(
+            date(2026, 12, 5), expected_blocks, list(reversed(events)),
+            warm=19.0, cold=0.0, earlystart=time(3, 0))
+
     def test_multiple_schedules_match_main_output(self):
         """Test that the three main schedules are created correctly"""
         sunday = DailySchedule.from_events(
