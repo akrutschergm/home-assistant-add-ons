@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- Update the pinned Python packages. Local setup needs Python 3.11–3.15.
+
+### Fixed
+
+- A schedule block rejects a temperature outside 0.0 or 5.0–25.0.
+
 ## 0.5.11
 
 2026-12-05

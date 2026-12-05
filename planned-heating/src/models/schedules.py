@@ -1,6 +1,6 @@
 from datetime import date, datetime, time, timedelta
 from models.events import Event
-from pydantic import BaseModel
+from pydantic import BaseModel, field_validator
 import pytz
 from typing import Dict
 
@@ -61,7 +61,11 @@ class Block(BaseModel):
     temperature: float = 0.0
 
     # todo: validate the precision of start and end time to be 5 minutes
-    validate_temperature(temperature)
+
+    @field_validator('temperature')
+    def temperature_in_range(cls, v):
+        validate_temperature(v)
+        return v
 
 class DailySchedule(BaseModel):
     """Models a PyDantic serializeable daily schedule, which is a list of contiguous time blocks

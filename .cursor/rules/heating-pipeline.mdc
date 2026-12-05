@@ -32,7 +32,7 @@ Per assignment, `warm` / `cold` / `earlystart` override `heating`. `DailySchedul
 
 Temperature must be `0.0` or `5.0`–`25.0`. tado gets timetable id **2** (seven-day). Below 5.0 °C the block is `power: OFF`.
 
-`TadoAdapter` uses device login (`python-tado` 0.19.2). Refresh token: `{data_dir}/tado_refresh_token.json`. Zone names in `assignments.tadozone` must match tado zone names exactly. `CachingTadoAdapter` writes `{data_dir}/tado_schedules.json` and skips unchanged zone-days unless `full_update`.
+`TadoAdapter` uses device login (`python-tado` 0.19.5). Refresh token: `{data_dir}/tado_refresh_token.json`. Zone names in `assignments.tadozone` must match tado zone names exactly. `CachingTadoAdapter` writes `{data_dir}/tado_schedules.json` and skips unchanged zone-days unless `full_update`.
 
 ## Defects already in the tree
 
