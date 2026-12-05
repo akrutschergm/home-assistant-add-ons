@@ -24,6 +24,12 @@ def round_minutes(t: time, minutes: int) -> time:
     
     return time(total_minutes // 60, total_minutes % 60)
 
+def end_minutes(t: time) -> int:
+    """Minutes from midnight for a block end. 00:00 means the end of the day."""
+    if t == time.min:
+        return 24 * 60
+    return t.hour * 60 + t.minute
+
 def validate_temperature(temperature: float, required: bool = False) -> None:
     """Validates a temperature to be 0.0 or between 5.0 and 25.0 as it is required by tado.
 
@@ -113,7 +119,7 @@ class DailySchedule(BaseModel):
                 self.blocks[block.end] = Block(start = block.end, end = b.end, temperature = b.temperature)
                 # shorten the timespan of the preceeding time block
                 b.end = block.end
-            elif block.end < b.end:
+            elif end_minutes(block.end) < end_minutes(b.end):
                 block.end = b.end
 
         if not self.blocks.get(block.start):
@@ -124,7 +130,7 @@ class DailySchedule(BaseModel):
                 self.blocks[block.start] = block
                 # shorten the timespan of the preceeding time block
                 b.end = block.start
-            elif b.end != time.min and (block.end == time.min or b.end < block.end):
+            elif end_minutes(b.end) < end_minutes(block.end):
                 #print(f'changing time block starting {b.start} ending {to}, temperature {temperature}')
                 b.end = block.end
         else:

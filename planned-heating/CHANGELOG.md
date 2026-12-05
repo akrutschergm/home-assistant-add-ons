@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.5.10
+
+2026-12-05
+
+### Fixed
+
+- A repeated booking no longer ends a warm block before midnight.
+
 ## 0.5.9
 
 - Fixed schedule calculation issue with overnight events and timezone mismatch
