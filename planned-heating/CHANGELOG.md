@@ -1,10 +1,19 @@
 # Changelog
 
-## Unreleased
+## 0.6.0
+
+2026-12-05
+
+### Added
+
+- Home Assistant sidebar page lists calendar entries and tado° heating timelines for today and the following two days.
+- Button on that page reloads calendars and writes tado° only when those calendars changed.
 
 ### Changed
 
 - Update the pinned Python packages. Local setup needs Python 3.11–3.15.
+- Store ChurchTools bookings in the data directory.
+- Serve the web UI on port 8000 inside the add-on. The port is no longer published on the host.
 
 ### Fixed
 

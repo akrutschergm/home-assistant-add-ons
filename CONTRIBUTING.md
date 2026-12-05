@@ -51,11 +51,12 @@ $env:PYTHONPATH = "planned-heating/src"
 python planned-heating/src/main.py -c planned-heating/config/sample.yaml -d .cache --log-level INFO
 ```
 
-`-d` / `--data-dir` must already exist. It holds `tado_refresh_token.json`, `tado_schedules.json`, and `ical_calendar_events.json`. Without `-d`, those files go to `./.cache` under the current working directory. The ChurchTools booking cache is always `./.cache/churchtools_resource_events.json` and stays there even when `-d` points somewhere else.
+`-d` / `--data-dir` must already exist. It holds `tado_refresh_token.json`, `tado_schedules.json`, `ical_calendar_events.json`, `churchtools_resource_events.json`, and `ui_status.json`. Without `-d`, those files go to `./.cache` under the current working directory.
 
 - `-c` / `--config-file`: YAML (`.yaml`, `.yml`) or JSON settings. The process has no built-in config path.
 - `--log-level`: `DEBUG`, `INFO`, `WARNING`, `ERROR`, or `CRITICAL`. Default is `INFO`.
 - `-l` / `--log-file`: optional daily log, seven backups. The parent directory must already exist.
+- `--web-port`: port of the German web UI. Default is `8000`. In Home Assistant that port is the sidebar ingress and is not published on the host. Locally the page is at `http://localhost:8000`.
 
 Startup logs in to tado through the device flow. A pending device prints a verification URL and waits until activation finishes. The refresh token is written into the data directory. About ten seconds later the timer runs the first update. `full_update_on_first_run` defaults to `true`, so that run sends a schedule for every assignment. Later runs still call `set_schedule` for every zone-day that differs from `tado_schedules.json`. An empty cache counts as different, so the first successful run writes the live tado home either way.
 

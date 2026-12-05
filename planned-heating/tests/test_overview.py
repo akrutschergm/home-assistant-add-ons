@@ -1,0 +1,243 @@
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
+
+from datetime import date, datetime, time
+from dateutil import tz
+import json
+import os
+import tempfile
+import unittest
+
+from models.events import AllCalendarEvents, CalendarEvents, Event
+from models.schedules import Block, DailySchedule
+from models.settings import AssignmentSettings, CoreSettings, SchedulesSettings
+from models.tadoschedules import HomeSchedules, ZoneSchedules
+from services.overview import (
+    CalendarEntry,
+    DayOverview,
+    RoomTimeline,
+    TimelineSegment,
+    build_overview,
+    entries_for_day,
+    format_day_heading,
+    format_timestamp,
+    segments_from_schedule,
+    temperature_color,
+)
+from services.uistatus import UiStatus
+from services.web import render_page
+
+
+MONDAY = date(2026, 12, 7)
+TUESDAY = date(2026, 12, 8)
+
+
+def _at(day: date, hour: int, minute: int = 0) -> datetime:
+    return datetime.combine(day, time(hour, minute)).replace(tzinfo=tz.tzlocal())
+
+
+def _events(name: str, items: list[Event]) -> AllCalendarEvents:
+    return AllCalendarEvents(events={name: CalendarEvents(name=name, events=items)})
+
+
+class OverviewFormattingTest(unittest.TestCase):
+
+    def test_day_heading_and_timestamp_use_german_labels(self):
+        self.assertEqual(format_day_heading(date(2026, 12, 5)), "Samstag, 5. Dezember 2026")
+        moment = datetime(2026, 12, 5, 14, 22, tzinfo=tz.tzlocal())
+        self.assertEqual(format_timestamp(moment), "5. Dez 2026, 14:22")
+        self.assertEqual(format_timestamp(None), "noch nie")
+        self.assertEqual(format_day_heading(date(2026, 3, 1)), "Sonntag, 1. März 2026")
+        march = datetime(2026, 3, 1, 9, 5, tzinfo=tz.tzlocal())
+        self.assertEqual(format_timestamp(march), "1. Mär 2026, 09:05")
+
+
+class OverviewEntriesTest(unittest.TestCase):
+
+    def test_merges_same_title_and_time_and_keeps_source_order(self):
+        start = _at(MONDAY, 19)
+        end = _at(MONDAY, 21)
+        probe = Event(start=start, end=end, name="Probe")
+        earlier = Event(start=_at(MONDAY, 18), end=start, name="Aufbau")
+        sources = [
+            _events("Plan", [probe]),
+            _events("Jugend", [earlier, probe]),
+            _events("Kirche", [probe]),
+        ]
+
+        entries = entries_for_day(sources, MONDAY)
+
+        self.assertEqual([entry.title for entry in entries], ["Aufbau", "Probe"])
+        self.assertEqual(entries[0].when, "18:00–19:00")
+        self.assertEqual(entries[0].calendars, ("Jugend",))
+        self.assertEqual(entries[1].when, "19:00–21:00")
+        self.assertEqual(entries[1].calendars, ("Plan", "Jugend", "Kirche"))
+
+    def test_clips_overnight_and_all_day_events_to_the_local_day(self):
+        overnight = Event(start=_at(MONDAY, 22), end=_at(TUESDAY, 1).replace(minute=30), name="Nacht")
+        all_day = Event(start=_at(MONDAY, 0), end=_at(TUESDAY, 0), name="Ganz")
+        source = _events("Kalender", [overnight, all_day])
+
+        monday = entries_for_day([source], MONDAY)
+        tuesday = entries_for_day([source], TUESDAY)
+
+        self.assertEqual([(entry.title, entry.when) for entry in monday], [
+            ("Ganz", "00:00–24:00"),
+            ("Nacht", "22:00–24:00"),
+        ])
+        self.assertEqual([(entry.title, entry.when) for entry in tuesday], [
+            ("Nacht", "00:00–01:30"),
+        ])
+
+    def test_build_includes_fixed_schedules_cache_files_and_zone_order(self):
+        with tempfile.TemporaryDirectory() as directory:
+            self._write_json(os.path.join(directory, "ical_calendar_events.json"), _events(
+                "Jugend",
+                [Event(start=_at(MONDAY, 19), end=_at(MONDAY, 21), name="Plan")],
+            ))
+            self._write_json(os.path.join(directory, "churchtools_resource_events.json"), _events(
+                "Saal",
+                [Event(start=_at(MONDAY, 10), end=_at(MONDAY, 11), name="Chor")],
+            ))
+            self._write_json(os.path.join(directory, "tado_schedules.json"), self._home_schedules())
+
+            config = CoreSettings(
+                schedules=[SchedulesSettings(name="Plan", start=time(19, 0), end=time(21, 0), days_of_week="Mon")],
+                assignments=[
+                    AssignmentSettings(tadozone="Wohnzimmer", calendar_names=["Plan"]),
+                    AssignmentSettings(tadozone="Küche", calendar_names=["Saal"]),
+                ],
+            )
+            overview = build_overview(config, directory, UiStatus(), running=False, today=MONDAY)
+
+        self.assertEqual(overview.days[0].heading, "Montag, 7. Dezember 2026")
+        self.assertEqual(len(overview.days), 3)
+        self.assertEqual(overview.days[1].heading, "Dienstag, 8. Dezember 2026")
+        self.assertEqual(overview.days[2].heading, "Mittwoch, 9. Dezember 2026")
+        monday = overview.days[0].entries
+        self.assertEqual([(entry.title, entry.when, entry.calendars) for entry in monday], [
+            ("Chor", "10:00–11:00", ("Saal",)),
+            ("Plan", "19:00–21:00", ("Plan", "Jugend")),
+        ])
+        self.assertEqual(overview.days[1].entries, ())
+        self.assertEqual(overview.days[2].entries, ())
+        self.assertEqual(overview.days[0].rooms[0].name, "Wohnzimmer")
+        self.assertEqual([segment.label for segment in overview.days[0].rooms[0].segments], ["Aus", "20.0°", "Aus"])
+        self.assertEqual(overview.days[0].rooms[0].segments[1].color, "#FFB900")
+        self.assertIsNone(overview.days[0].rooms[0].segments[0].color)
+        self.assertAlmostEqual(overview.days[0].rooms[0].segments[1].width_percent, 480 / 1440 * 100)
+        self.assertIsNone(overview.days[0].rooms[1].segments)
+        self.assertEqual([segment.label for segment in overview.days[1].rooms[0].segments], ["Aus"])
+        self.assertIsNone(overview.days[1].rooms[1].segments)
+
+    def _home_schedules(self) -> HomeSchedules:
+        monday = DailySchedule()
+        monday.insert_block(Block(start=time(8, 0), end=time(16, 0), temperature=20))
+        schedules = [DailySchedule() for _ in range(7)]
+        schedules[0] = monday
+        home = HomeSchedules()
+        home.insert(ZoneSchedules(name="Wohnzimmer", id=1, daily_schedules=schedules))
+        return home
+
+    def _write_json(self, path: str, model) -> None:
+        with open(path, "w", encoding="utf-8") as stream:
+            json.dump(model.model_dump(mode="json"), stream)
+
+
+class TimelineSegmentTest(unittest.TestCase):
+
+    def test_off_below_five_degrees_and_temperature_label_at_five(self):
+        schedule = DailySchedule(blocks={
+            time(0, 0): Block(start=time(0, 0), end=time(12, 0), temperature=0.0),
+            time(12, 0): Block(start=time(12, 0), end=time(0, 0), temperature=5.0),
+        })
+
+        segments = segments_from_schedule(schedule)
+
+        self.assertEqual([(segment.off, segment.label) for segment in segments], [
+            (True, "Aus"),
+            (False, "5.0°"),
+        ])
+        self.assertAlmostEqual(sum(segment.width_percent for segment in segments), 100)
+        self.assertIsNone(segments[0].color)
+        self.assertEqual(segments[1].color, "#37998C")
+
+    def test_temperature_colors_follow_the_tado_swatches(self):
+        self.assertEqual(temperature_color(5), "#37998C")
+        self.assertEqual(temperature_color(9), "#34A984")
+        self.assertEqual(temperature_color(15), "#2FBE7D")
+        self.assertEqual(temperature_color(18.5), "#2ACA79")
+        self.assertEqual(temperature_color(18.9), "#2ACA79")
+        self.assertEqual(temperature_color(19), "#FFC500")
+        self.assertEqual(temperature_color(21), "#FFAD00")
+        self.assertEqual(temperature_color(23), "#FF9500")
+        self.assertEqual(temperature_color(25), "#FF7700")
+        self.assertEqual(temperature_color(20), "#FFB900")
+
+
+class RenderPageTest(unittest.TestCase):
+
+    def test_page_escapes_text_and_hides_narrow_labels_with_css(self):
+        with tempfile.TemporaryDirectory() as directory:
+            config = CoreSettings(assignments=[
+                AssignmentSettings(tadozone="Wohnzimmer", calendar_names=[]),
+            ])
+            overview = build_overview(
+                config,
+                directory,
+                UiStatus(last_error="tado <down>"),
+                running=True,
+                today=MONDAY,
+            )
+        overview = _with_entry(overview)
+
+        page = render_page(overview, ingress_path="/api/hassio_ingress/abc")
+
+        self.assertIn('href="/api/hassio_ingress/abc/"', page)
+        self.assertIn("Jetzt aktualisieren", page)
+        self.assertIn("Kalender aktualisiert", page)
+        self.assertIn("tado° aktualisiert", page)
+        self.assertIn("noch nie", page)
+        self.assertIn("Keine Termine.", page)
+        self.assertIn("Noch kein Heizplan.", page)
+        self.assertIn("Aktualisierung fehlgeschlagen: tado &lt;down&gt;", page)
+        self.assertIn("a&lt;b&gt;c", page)
+        self.assertNotIn("a<b>c", page)
+        self.assertIn('data-running="true"', page)
+        self.assertIn("disabled", page)
+        self.assertIn("height: 1.2rem", page)
+        self.assertIn(".seg.off .label { font-weight: 400; }", page)
+        self.assertIn(".seg + .seg { border-left: 1px solid var(--bg); }", page)
+        self.assertIn("@container (min-width: 3.25rem)", page)
+        self.assertIn(".seg .label { display: none;", page)
+        self.assertIn(">0:00</span><span>8:00</span><span>16:00</span><span>24:00</span>", page)
+        self.assertIn("20.0°", page)
+        self.assertIn(">Aus</span>", page)
+
+
+def _with_entry(overview):
+    day = overview.days[0]
+    titled = DayOverview(
+        heading=day.heading,
+        entries=(CalendarEntry(18 * 60, 20 * 60, "a<b>c", ("Raum A", "Raum B")),),
+        rooms=(
+            RoomTimeline("Wohnzimmer", (
+                TimelineSegment(33.3333, False, "20.0°"),
+                TimelineSegment(2.0, True, "Aus"),
+            )),
+            RoomTimeline("Küche", None),
+        ),
+    )
+    return type(overview)(
+        calendars_updated_at=overview.calendars_updated_at,
+        tado_updated_at=overview.tado_updated_at,
+        running=overview.running,
+        last_error=overview.last_error,
+        days=(titled, *overview.days[1:]),
+    )
+
+
+if __name__ == "__main__":
+    unittest.main()
