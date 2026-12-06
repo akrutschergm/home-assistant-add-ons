@@ -3,7 +3,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
 
-from datetime import date, datetime, time
+from datetime import date, datetime, time, timedelta
 from dateutil import tz
 import json
 import os
@@ -17,6 +17,7 @@ from models.tadoschedules import HomeSchedules, ZoneSchedules
 from services.overview import (
     CalendarEntry,
     DayOverview,
+    Overview,
     RoomTimeline,
     TimelineSegment,
     build_overview,
@@ -267,6 +268,40 @@ class RenderPageTest(unittest.TestCase):
         self.assertIn('style="grid-column:1;grid-row:3"', page)
         self.assertIn('style="grid-column:6;grid-row:3"', page)
         self.assertIn('data-date="2026-12-06" aria-pressed="true"', page)
+
+    def test_home_assistant_link_follows_the_configured_address(self):
+        overview = Overview(None, None, False, None, ())
+
+        bare = render_page(overview)
+        linked = render_page(overview, home_assistant_url='http://ha.local/?a=1&b="2"')
+
+        self.assertNotIn('class="ha-link"', bare)
+        self.assertIn(
+            '<p class="ha-link"><a href="http://ha.local/?a=1&amp;b=&quot;2&quot;" target="_top">Home Assistant</a></p>',
+            linked,
+        )
+        self.assertLess(linked.index("</button>"), linked.index('class="ha-link"><a'))
+        self.assertIsNone(CoreSettings(assignments=[], home_assistant_url="  ").home_assistant_url)
+        self.assertEqual(
+            CoreSettings(assignments=[], home_assistant_url="https://ha.example/").home_assistant_url,
+            "https://ha.example/",
+        )
+        with self.assertRaises(ValueError):
+            CoreSettings(assignments=[], home_assistant_url="javascript:alert(1)")
+
+    def test_both_buttons_stay_disabled_for_a_minute_after_the_last_update(self):
+        moment = datetime(2026, 12, 6, 22, 0, tzinfo=tz.tzlocal())
+        overview = Overview(moment, None, False, None, ())
+
+        cooling = render_page(overview, now=moment + timedelta(seconds=30))
+        ready = render_page(overview, now=moment + timedelta(minutes=1))
+
+        self.assertIn('data-cooldown="30"', cooling)
+        self.assertIn('<button id="refresh" type="button" disabled>', cooling)
+        self.assertIn('<button id="full-refresh" type="button" disabled>', cooling)
+        self.assertIn('data-cooldown="0"', ready)
+        self.assertIn('<button id="refresh" type="button">', ready)
+        self.assertIn('<button id="full-refresh" type="button">', ready)
 
 
 def _with_entry(overview):

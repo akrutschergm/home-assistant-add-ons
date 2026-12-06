@@ -8,10 +8,10 @@ alwaysApply: false
 
 `main.py` runs four asyncio tasks. Timer, file watcher, and the web UI share one queue; the core service consumes it:
 
-1. `services.timer` — first tick after 10s (`full_update` if `full_update_on_first_run`), then aligned to `polling_minutes`. Later ticks are incremental.
+1. `services.timer` — first tick after 10s (`full_update` if `full_update_on_first_run`), then aligned to `polling_minutes`. Every tick recalculates the week and writes zone-days that differ from `tado_schedules.json`. `full_update` writes the calculated schedules even when they match the cache.
 2. `services.filewatcher` — polls config mtime every 1s; intended to enqueue `config_changed`.
 3. `services.core.Service` — reloads `CoreSettings` per message and runs `Worker.execute`. On success it stores `calendars_updated_at` in `{data_dir}/ui_status.json`. It stores `tado_updated_at` only when a zone-day was sent to the tado API. A failed run leaves both timestamps unchanged and stores `last_error`.
-4. `services.web` — German UI on `--web-port` (8000 in the add-on, ingress only). The button enqueues `manual_refresh` and does not enqueue a second run while one is queued or running.
+4. `services.web` — German UI on `--web-port` (8000 in the add-on, ingress only). **Jetzt aktualisieren** enqueues `manual_refresh`. **Vollständig aktualisieren** enqueues `full_update` as well. Neither button enqueues a second run while one is queued or running, and neither is accepted until a minute after `calendars_updated_at`.
 
 `polling_minutes` is read only at process start. A config edit does not retune the timer until restart. Python accepts only divisors of 60 up to 60 (1, 2, 3, 4, 5, 6, 10, 12, 15, 20, 30, 60). The HA schema `int(1,1440)` is wider; do not treat the schema as the validator.
 
@@ -21,15 +21,15 @@ Window is today through today+6. Weekday index is 0=Monday … 6=Sunday (`dateti
 
 Events land in one `AllCalendarEvents` dict, keyed by name:
 
-- `schedules` → `EventGenerator` (local time). Names must match `assignments.calendar_names`. These never set the “has updates” flag.
+- `schedules` → `EventGenerator` (local time). Names must match `assignments.calendar_names`. Optional `temperature` makes that block a baseline: it replaces `cold` for those hours, is not shifted by `earlystart`, and bookings still overlay `warm`. Without `temperature` the block uses `warm` and `earlystart` like a booking. These never set the “has updates” flag.
 - `ical_calendars` → `ICalRetriever` (URL or file). Cache: `{data_dir}/ical_calendar_events.json`.
 - `churchtools` (only if `url` is set) → resource bookings, status ids 1 and 2. Resource **name** must equal `calendar_names`. Cache: `{data_dir}/churchtools_resource_events.json`.
 
-Skip the tado write unless the message is `full_update` or `config_changed`, or `having_updates` is non-empty. The zone filter then intersects assignment names with `calendars_having_updates` only (the iCal set). Fixed schedules never set that flag, so they push only on full update or config change.
+Every run recalculates the week and writes zone-days that differ from `tado_schedules.json`. `full_update` sends the calculated schedules even when they match the cache. An empty home still does not call the tado API.
 
 ## Schedules and tado
 
-Per assignment, `warm` / `cold` / `earlystart` override `heating`. `DailySchedule.from_events` shifts the block start earlier by `earlystart`, rounds start and end to 5 minutes, and fills gaps with `cold` (default 0.0). A day is a gap-free map of blocks from `00:00` to `00:00`.
+Per assignment, `warm` / `cold` / `earlystart` override `heating`. `DailySchedule.from_events` applies fixed-temperature blocks first, then booking blocks. Booking starts shift earlier by `earlystart`. Start and end round to 5 minutes. Gaps stay at `cold` (default 0.0). A day is a gap-free map of blocks from `00:00` to `00:00`.
 
 Temperature must be `0.0` or `5.0`–`25.0`. tado gets timetable id **2** (seven-day). Below 5.0 °C the block is `power: OFF`.
 
@@ -40,6 +40,6 @@ Temperature must be `0.0` or `5.0`–`25.0`. tado gets timetable id **2** (seven
 Do not “preserve” these; do not rediscover them as mysteries:
 
 - `filewatcher` logs `self.message`, which does not exist, so the config-changed enqueue never runs.
-- `churchtools.get_resource_ids` inserts a name only when the id was **not** found. ChurchTools updates do not drive the zone filter: that intersection reads `calendars_having_updates`, which is unset when no iCal source exists (NameError, swallowed by the worker).
+- `churchtools.get_resource_ids` inserts a name only when the id was **not** found.
 - `DailySchedule.from_events(..., weekday=)` passes a field the model does not have (ignored). `optimize()` is unused and calls `time.total_minutes()`, which does not exist.
 - `main.py` imports `datetime.time` and then shadows it with `import time`.

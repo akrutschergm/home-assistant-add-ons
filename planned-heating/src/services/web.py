@@ -1,7 +1,8 @@
 import asyncio
-from datetime import timedelta
+from datetime import datetime, timedelta
 from html import escape
 import logging
+import math
 
 from aiohttp import web
 
@@ -26,6 +27,7 @@ ACTIVITY_KEY: web.AppKey[Activity] = web.AppKey("activity", Activity)
 STATUS_KEY: web.AppKey[UiStatusStore] = web.AppKey("status_store", UiStatusStore)
 CONFIG_KEY: web.AppKey[str] = web.AppKey("config_file", str)
 DATA_DIR_KEY: web.AppKey[str] = web.AppKey("data_dir", str)
+UPDATE_COOLDOWN = timedelta(minutes=1)
 
 
 class Service:
@@ -66,15 +68,17 @@ def create_app(queue: asyncio.Queue, activity: Activity, status_store: UiStatusS
     app.router.add_get("/", handle_index)
     app.router.add_get("/api/overview", handle_overview)
     app.router.add_post("/api/refresh", handle_refresh)
+    app.router.add_post("/api/full-refresh", handle_full_refresh)
     return app
 
 
-def load_overview(app: web.Application) -> Overview:
+def load_overview(app: web.Application) -> tuple[Overview, str | None]:
     activity: Activity = app[ACTIVITY_KEY]
     status_store: UiStatusStore = app[STATUS_KEY]
     try:
         config = CoreSettings.load_from(app[CONFIG_KEY])
-        return build_overview(config, app[DATA_DIR_KEY], status_store.status, activity.busy)
+        overview = build_overview(config, app[DATA_DIR_KEY], status_store.status, activity.busy)
+        return overview, config.home_assistant_url
     except Exception as exc:
         logging.getLogger(__name__).exception("Could not build the web UI overview")
         return Overview(
@@ -83,14 +87,14 @@ def load_overview(app: web.Application) -> Overview:
             running=activity.busy,
             last_error=str(exc).strip() or exc.__class__.__name__,
             days=(),
-        )
+        ), None
 
 
 async def handle_index(request: web.Request) -> web.Response:
-    overview = load_overview(request.app)
+    overview, home_assistant_url = load_overview(request.app)
     ingress_path = request.headers.get("X-Ingress-Path", "")
     return web.Response(
-        text=render_page(overview, ingress_path),
+        text=render_page(overview, ingress_path, home_assistant_url),
         content_type="text/html",
         charset="utf-8",
     )
@@ -108,12 +112,35 @@ async def handle_overview(request: web.Request) -> web.Response:
     })
 
 
+def cooldown_seconds(moment: datetime | None, now: datetime | None = None) -> int:
+    if moment is None:
+        return 0
+    now = now or datetime.now().astimezone()
+    remaining = UPDATE_COOLDOWN - (now - moment.astimezone())
+    if remaining.total_seconds() <= 0:
+        return 0
+    return math.ceil(remaining.total_seconds())
+
+
 async def handle_refresh(request: web.Request) -> web.Response:
+    return await _enqueue_refresh(request, full_update=False)
+
+
+async def handle_full_refresh(request: web.Request) -> web.Response:
+    return await _enqueue_refresh(request, full_update=True)
+
+
+async def _enqueue_refresh(request: web.Request, full_update: bool) -> web.Response:
+    status = request.app[STATUS_KEY].status
+    remaining = cooldown_seconds(status.calendars_updated_at)
+    if remaining > 0:
+        return web.json_response({"started": False, "retry_after": remaining}, status=429)
     activity: Activity = request.app[ACTIVITY_KEY]
     if not activity.try_reserve_refresh():
         return web.json_response({"started": False}, status=409)
-    request.app[QUEUE_KEY].put_nowait(Message(manual_refresh=True))
-    logging.getLogger(__name__).info("Queued a calendar refresh from the web UI")
+    request.app[QUEUE_KEY].put_nowait(Message(full_update=full_update, manual_refresh=True))
+    logging.getLogger(__name__).info(
+        "Queued a %s refresh from the web UI", "full" if full_update else "calendar")
     return web.json_response({"started": True})
 
 
@@ -123,15 +150,24 @@ def _iso(moment) -> str | None:
     return moment.isoformat()
 
 
-def render_page(overview: Overview, ingress_path: str = "") -> str:
+def render_page(overview: Overview, ingress_path: str = "", home_assistant_url: str | None = None,
+                now: datetime | None = None) -> str:
     prefix = (ingress_path or "").rstrip("/")
     base = escape(f"{prefix}/" if prefix else "/", quote=True)
     running = "true" if overview.running else "false"
-    disabled = " disabled" if overview.running else ""
+    cooldown = cooldown_seconds(overview.calendars_updated_at, now)
+    disabled = " disabled" if overview.running or cooldown else ""
     error = ""
     if overview.last_error:
         error = f'<p class="error">Aktualisierung fehlgeschlagen: {escape(overview.last_error)}</p>'
 
+    home_link = ""
+    if home_assistant_url:
+        home_link = (
+            '<p class="ha-link"><a href="'
+            + escape(home_assistant_url, quote=True)
+            + '" target="_top">Home Assistant</a></p>'
+        )
     selected = overview.days[0].day if overview.days else None
     week = _render_week(overview.days)
     days = "\n".join(_render_day(day, day.day == selected) for day in overview.days)
@@ -165,8 +201,13 @@ h1 {{ font-size: 1.35rem; margin: 0 0 0.8rem; }}
 h2 {{ font-size: 1.15rem; margin: 1.6rem 0 0.6rem; }}
 h3 {{ font-size: 0.95rem; margin: 0.9rem 0 0.4rem; color: var(--muted); font-weight: 650; }}
 .status {{ margin: 0.15rem 0; }}
-#refresh {{
+.actions {{
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
   margin-top: 0.7rem;
+}}
+.actions button {{
   background: #1d4e89;
   color: #fff;
   border: 0;
@@ -175,7 +216,9 @@ h3 {{ font-size: 0.95rem; margin: 0.9rem 0 0.4rem; color: var(--muted); font-wei
   font: inherit;
   cursor: pointer;
 }}
-#refresh:disabled {{ opacity: 0.55; cursor: default; }}
+.actions button:disabled {{ opacity: 0.55; cursor: default; }}
+.ha-link {{ margin: 0.75rem 0 0; }}
+.ha-link a {{ color: #1d4e89; }}
 .week-range {{ margin: 1.3rem 0 0.7rem; font-size: 1.05rem; font-weight: 700; }}
 .week-grid {{
   display: grid;
@@ -262,19 +305,38 @@ h3 {{ font-size: 0.95rem; margin: 0.9rem 0 0.4rem; color: var(--muted); font-wei
 }}
 </style>
 </head>
-<body data-running="{running}">
+<body data-running="{running}" data-cooldown="{cooldown}">
 <main>
   <h1>Heizplan</h1>
   <p class="status">Kalender aktualisiert: <strong id="calendars">{escape(format_timestamp(overview.calendars_updated_at))}</strong></p>
   <p class="status">tado° aktualisiert: <strong id="tado">{escape(format_timestamp(overview.tado_updated_at))}</strong></p>
-  <button id="refresh" type="button"{disabled}>Jetzt aktualisieren</button>
+  <div class="actions">
+    <button id="refresh" type="button"{disabled}>Jetzt aktualisieren</button>
+    <button id="full-refresh" type="button"{disabled}>Vollständig aktualisieren</button>
+  </div>
+  {home_link}
   {error}
   {week}
   {days}
 </main>
 <script>
 const button = document.getElementById("refresh");
+const fullButton = document.getElementById("full-refresh");
 const weekDays = document.querySelectorAll(".week-day");
+function setButtonsDisabled(disabled) {{
+  button.disabled = disabled;
+  fullButton.disabled = disabled;
+}}
+let cooling = false;
+const cooldown = Number(document.body.dataset.cooldown || "0");
+if (cooldown > 0) {{
+  cooling = true;
+  setButtonsDisabled(true);
+  setTimeout(() => {{
+    cooling = false;
+    if (document.body.dataset.running !== "true") setButtonsDisabled(false);
+  }}, cooldown * 1000);
+}}
 const details = document.querySelectorAll(".day-detail");
 function selectDay(iso) {{
   let found = false;
@@ -303,7 +365,7 @@ async function poll() {{
     const response = await fetch("api/overview");
     const data = await response.json();
     if (data.running) {{
-      button.disabled = true;
+      setButtonsDisabled(true);
       setTimeout(poll, 1000);
       return;
     }}
@@ -313,18 +375,26 @@ async function poll() {{
   }}
   location.reload();
 }}
-button.addEventListener("click", async () => {{
-  button.disabled = true;
+async function startRefresh(url) {{
+  setButtonsDisabled(true);
+  let response;
   try {{
-    await fetch("api/refresh", {{ method: "POST" }});
+    response = await fetch(url, {{ method: "POST" }});
   }} catch (error) {{
-    button.disabled = false;
+    setButtonsDisabled(cooling || document.body.dataset.running === "true");
     return;
   }}
-  poll();
-}});
+  if (response.ok || response.status === 409) {{
+    document.body.dataset.running = "true";
+    poll();
+    return;
+  }}
+  setButtonsDisabled(cooling || document.body.dataset.running === "true");
+}}
+button.addEventListener("click", () => startRefresh("api/refresh"));
+fullButton.addEventListener("click", () => startRefresh("api/full-refresh"));
 if (document.body.dataset.running === "true") {{
-  button.disabled = true;
+  setButtonsDisabled(true);
   poll();
 }}
 </script>

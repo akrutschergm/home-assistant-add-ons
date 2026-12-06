@@ -6,8 +6,10 @@ sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
 
 from datetime import date, datetime, time
 import pytz
+from adapter.event_generator import EventGenerator
 from models.events import Event
 from models.schedules import DailySchedule, Block
+from models.settings import SchedulesSettings
 import unittest
 
 
@@ -206,6 +208,58 @@ class TestDailyScheduleFromEvents(unittest.TestCase):
         self.run_test(
             date(2026, 12, 5), expected_blocks, list(reversed(events)),
             warm=19.0, cold=0.0, earlystart=time(3, 0))
+
+    def test_fixed_temperature_replaces_cold_and_bookings_stay_warm(self):
+        """A fixed temperature holds the clock times and yields to a booking."""
+        baseline = Event(
+            start=datetime(2026, 12, 7, 6, 0, tzinfo=pytz.UTC),
+            end=datetime(2026, 12, 7, 22, 0, tzinfo=pytz.UTC),
+            name="Kinder- und Jugendraum tagsüber",
+            temperature=15.0)
+        booking = Event(
+            start=datetime(2026, 12, 7, 10, 0, tzinfo=pytz.UTC),
+            end=datetime(2026, 12, 7, 12, 0, tzinfo=pytz.UTC),
+            name="Kinderstunde")
+        expected_blocks = {
+            time(0, 0): Block(start=time(0, 0), end=time(6, 0), temperature=10.0),
+            time(6, 0): Block(start=time(6, 0), end=time(7, 0), temperature=15.0),
+            time(7, 0): Block(start=time(7, 0), end=time(12, 0), temperature=20.0),
+            time(12, 0): Block(start=time(12, 0), end=time(22, 0), temperature=15.0),
+            time(22, 0): Block(start=time(22, 0), end=time(0, 0), temperature=10.0),
+        }
+        self.run_test(
+            date(2026, 12, 7), expected_blocks, [booking, baseline],
+            warm=20.0, cold=10.0, earlystart=time(3, 0))
+
+    def test_fixed_temperature_is_not_shifted_by_earlystart(self):
+        baseline = Event(
+            start=datetime(2026, 12, 7, 6, 0, tzinfo=pytz.UTC),
+            end=datetime(2026, 12, 7, 22, 0, tzinfo=pytz.UTC),
+            name="Kinder- und Jugendraum tagsüber",
+            temperature=15.0)
+        expected_blocks = {
+            time(0, 0): Block(start=time(0, 0), end=time(6, 0), temperature=10.0),
+            time(6, 0): Block(start=time(6, 0), end=time(22, 0), temperature=15.0),
+            time(22, 0): Block(start=time(22, 0), end=time(0, 0), temperature=10.0),
+        }
+        self.run_test(
+            date(2026, 12, 7), expected_blocks, [baseline],
+            warm=20.0, cold=10.0, earlystart=time(3, 0))
+
+    def test_schedule_temperature_is_copied_onto_events(self):
+        generated = EventGenerator([
+            SchedulesSettings(
+                name="Kinder- und Jugendraum tagsüber",
+                start=time(6, 0),
+                end=time(22, 0),
+                days_of_week="Mon-Sun",
+                temperature=15,
+            )
+        ]).generate_events(date(2026, 12, 7), date(2026, 12, 13))
+        events = generated.events["Kinder- und Jugendraum tagsüber"].events
+        self.assertEqual(len(events), 7)
+        self.assertTrue(all(event.temperature == 15 for event in events))
+        self.assertTrue(all(event.start.time() == time(6, 0) and event.end.time() == time(22, 0) for event in events))
 
     def test_multiple_schedules_match_main_output(self):
         """Test that the three main schedules are created correctly"""

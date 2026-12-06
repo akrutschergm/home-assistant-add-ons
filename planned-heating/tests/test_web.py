@@ -81,7 +81,21 @@ class WebUiTest(IsolatedAsyncioTestCase):
         self.assertIn("Jugend", text)
         self.assertIn(format_timestamp(self.updated_at), text)
         self.assertIn("Jetzt aktualisieren", text)
+        self.assertIn("Vollständig aktualisieren", text)
         self.assertIn("Noch kein Heizplan.", text)
+        self.assertNotIn('class="ha-link"', text)
+
+    async def test_index_links_home_assistant_when_the_address_is_configured(self):
+        with open(self.config_file, "a", encoding="utf-8") as stream:
+            stream.write('home_assistant_url: "http://homeassistant.local:8123"\n')
+
+        async with self.client.get("/") as response:
+            text = await response.text()
+            self.assertEqual(response.status, 200)
+
+        self.assertLess(text.index("</button>"), text.index('class="ha-link"><a'))
+        self.assertIn('href="http://homeassistant.local:8123"', text)
+        self.assertIn(">Home Assistant</a>", text)
 
     async def test_refresh_enqueues_one_manual_run_and_rejects_the_next_click(self):
         async with self.client.post("/api/refresh") as response:
@@ -110,6 +124,30 @@ class WebUiTest(IsolatedAsyncioTestCase):
         async with self.client.get("/api/overview") as response:
             overview = await response.json()
         self.assertFalse(overview["running"])
+
+    async def test_full_refresh_enqueues_a_full_update(self):
+        async with self.client.post("/api/full-refresh") as response:
+            body = await response.json()
+            self.assertEqual(response.status, 200)
+        self.assertEqual(body, {"started": True})
+        message = self.queue.get_nowait()
+        self.assertTrue(message.full_update)
+        self.assertTrue(message.manual_refresh)
+
+    async def test_either_button_waits_a_minute_after_the_last_update(self):
+        self.status.status.calendars_updated_at = datetime.now().astimezone()
+
+        async with self.client.post("/api/refresh") as response:
+            body = await response.json()
+            self.assertEqual(response.status, 429)
+        self.assertFalse(body["started"])
+        self.assertGreater(body["retry_after"], 0)
+        self.assertTrue(self.queue.empty())
+
+        async with self.client.post("/api/full-refresh") as response:
+            self.assertEqual(response.status, 429)
+        self.assertTrue(self.queue.empty())
+        self.assertFalse(self.activity.busy)
 
 
 if __name__ == "__main__":

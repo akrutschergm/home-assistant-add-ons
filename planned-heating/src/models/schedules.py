@@ -202,15 +202,29 @@ class DailySchedule(BaseModel):
         schedule = DailySchedule(weekday = date_.weekday(),
                                  blocks = { time.min: Block(temperature = cold)})
 
-        for e in filtered_events:
-            begin_ = time.min if e.start <= dt_from else e.start.time()
-            begin_ = time.min if begin_ <= earlystart else \
-                (datetime.combine(date_, begin_) - timedelta(hours = earlystart.hour, minutes = earlystart.minute)).time()
+        def insert_event(event: Event, temperature: float, shift_by_earlystart: bool) -> None:
+            begin_ = time.min if event.start <= dt_from else event.start.time()
+            if shift_by_earlystart:
+                begin_ = time.min if begin_ <= earlystart else \
+                    (datetime.combine(date_, begin_) - timedelta(hours = earlystart.hour, minutes = earlystart.minute)).time()
             begin_ = round_minutes(begin_, 5)
-            
-            end_ = time.min if e.end >= dt_to else e.end.time()
+
+            end_ = time.min if event.end >= dt_to else event.end.time()
             end_ = round_minutes(end_, 5)
 
-            schedule.insert_block(Block(start = begin_, end = end_, temperature = warm))
+            schedule.insert_block(Block(start = begin_, end = end_, temperature = temperature))
+
+        # A fixed temperature replaces cold for those hours and stays on the clock.
+        # Bookings are applied afterwards so they still overlay warm, including earlystart.
+        for event in filtered_events:
+            if event.temperature is None:
+                continue
+            validate_temperature(event.temperature)
+            insert_event(event, event.temperature, False)
+
+        for event in filtered_events:
+            if event.temperature is not None:
+                continue
+            insert_event(event, warm, True)
 
         return schedule

@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.6.2
+
+2026-12-06
+
+### Added
+
+- Optional schedule `temperature`. It replaces the cold temperature for that block, stays on the clock, and bookings still overlay the warm temperature.
+- Optional `home_assistant_url`. The page links to Home Assistant when the address is set.
+- Button to send the calculated schedules to tado° even when they match the cache.
+
+### Changed
+
+- A poll and the refresh button write a zone-day whenever the calculated schedule differs from the tado° cache.
+- Both update buttons stay disabled until one minute after the last calendar update.
+
 ## 0.6.1
 
 2026-12-05
