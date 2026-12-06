@@ -1,6 +1,6 @@
 from datetime import datetime
 from pydantic import BaseModel
-from typing import Dict
+from typing import Dict, Optional
 
 
 class Event(BaseModel):
@@ -9,6 +9,7 @@ class Event(BaseModel):
     start: datetime
     end: datetime
     name: str
+    temperature: Optional[float] = None
 
     # todo: validate end to be > begin
 

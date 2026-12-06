@@ -1,9 +1,14 @@
 polling_minutes: 15
+# home_assistant_url: "http://homeassistant.local:8123"
+# intro: |
+#   Der Heizplan wird für die nächsten 7 Tage im Voraus berechnet.
+#   [ChurchTools](https://example.church.tools)
 schedules:
   - name: "Office Room Schedule"
     start: "06:00:00"
     end: "20:00:00"
     days_of_week: Mon-Thu,Sat
+    # temperature: 18 # optional. Replaces cold during this block, stays on the clock, and bookings still use warm.
 ical_calendars:
   - name: "Meeting Room Bookings"
     source: "https://example.com/ical/metering_room_bookings.ics"

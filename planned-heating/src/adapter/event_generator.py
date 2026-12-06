@@ -48,7 +48,8 @@ def _generate_schedule_events(schedule: SchedulesSettings, day_start: date, day_
             events.append(Event(
                             start = datetime.combine(current_date, schedule.start).replace(tzinfo=tz.tzlocal()),
                             end = datetime.combine(current_date, schedule.end).replace(tzinfo=tz.tzlocal()),
-                            name = schedule.name
+                            name = schedule.name,
+                            temperature = schedule.temperature
                         ))
         current_date += timedelta(days=1)
 

@@ -59,6 +59,7 @@ class DayOverview:
     heading: str
     entries: tuple[CalendarEntry, ...]
     rooms: tuple[RoomTimeline, ...]
+    fixed_entries: tuple[CalendarEntry, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -68,6 +69,8 @@ class Overview:
     running: bool
     last_error: Optional[str]
     days: tuple[DayOverview, ...]
+    polling_minutes: Optional[int] = None
+    intro: Optional[str] = None
 
 
 def format_clock(minutes: int) -> str:
@@ -107,6 +110,12 @@ def day_peak(rooms: tuple[RoomTimeline, ...]) -> Optional[float]:
             if peak is None or segment.temperature > peak:
                 peak = segment.temperature
     return peak
+
+
+def format_polling_interval(minutes: int) -> str:
+    if minutes == 1:
+        return "Eine Aktualisierung erfolgt jede Minute."
+    return f"Eine Aktualisierung erfolgt alle {minutes} Minuten."
 
 
 def format_timestamp(moment: Optional[datetime]) -> str:
@@ -213,8 +222,8 @@ def build_overview(
     shown_days = tuple(today + timedelta(days=offset) for offset in range(7))
     directory = data_dir or "./.cache"
 
-    sources = [
-        _fixed_schedules(config, shown_days[0], shown_days[-1]),
+    fixed = _fixed_schedules(config, shown_days[0], shown_days[-1])
+    bookings = [
         _read_events(os.path.join(directory, "ical_calendar_events.json")),
         _read_events(os.path.join(directory, "churchtools_resource_events.json")),
     ]
@@ -223,8 +232,9 @@ def build_overview(
         DayOverview(
             day=day,
             heading=format_day_heading(day),
-            entries=entries_for_day(sources, day),
+            entries=entries_for_day(bookings, day),
             rooms=_rooms_for_day(config, home, day),
+            fixed_entries=entries_for_day([fixed], day),
         )
         for day in shown_days
     )
@@ -234,6 +244,8 @@ def build_overview(
         running=running,
         last_error=status.last_error,
         days=days,
+        polling_minutes=config.polling_minutes,
+        intro=config.intro,
     )
 
 
