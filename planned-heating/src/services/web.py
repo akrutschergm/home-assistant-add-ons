@@ -3,6 +3,7 @@ from datetime import datetime, timedelta
 from html import escape
 import logging
 import math
+import re
 
 from aiohttp import web
 
@@ -15,6 +16,7 @@ from services.overview import (
     build_overview,
     day_peak,
     format_peak,
+    format_polling_interval,
     format_timestamp,
     format_week_range,
     temperature_color,
@@ -164,10 +166,16 @@ def render_page(overview: Overview, ingress_path: str = "", home_assistant_url: 
     home_link = ""
     if home_assistant_url:
         home_link = (
+            '<p class="ha-note">Weitere Einstellungen (Raumzuordnung, Temperaturen, '
+            'Vorlaufzeiten, sonstige Heizphasen) werden in Home Assistant vorgenommen:</p>'
             '<p class="ha-link"><a href="'
             + escape(home_assistant_url, quote=True)
             + '" target="_top">Home Assistant</a></p>'
         )
+    intro = _render_intro(overview.intro)
+    polling = ""
+    if overview.polling_minutes:
+        polling = f'<p class="status">{escape(format_polling_interval(overview.polling_minutes))}</p>'
     selected = overview.days[0].day if overview.days else None
     week = _render_week(overview.days)
     days = "\n".join(_render_day(day, day.day == selected) for day in overview.days)
@@ -217,8 +225,10 @@ h3 {{ font-size: 0.95rem; margin: 0.9rem 0 0.4rem; color: var(--muted); font-wei
   cursor: pointer;
 }}
 .actions button:disabled {{ opacity: 0.55; cursor: default; }}
-.ha-link {{ margin: 0.75rem 0 0; }}
-.ha-link a {{ color: #1d4e89; }}
+.intro p {{ margin: 0.35rem 0 0.7rem; }}
+.intro a, .ha-link a {{ color: #1d4e89; }}
+.ha-note {{ margin: 0.75rem 0 0.2rem; }}
+.ha-link {{ margin: 0; }}
 .week-range {{ margin: 1.3rem 0 0.7rem; font-size: 1.05rem; font-weight: 700; }}
 .week-grid {{
   display: grid;
@@ -308,6 +318,8 @@ h3 {{ font-size: 0.95rem; margin: 0.9rem 0 0.4rem; color: var(--muted); font-wei
 <body data-running="{running}" data-cooldown="{cooldown}">
 <main>
   <h1>Heizplan</h1>
+  {intro}
+  {polling}
   <p class="status">Kalender aktualisiert: <strong id="calendars">{escape(format_timestamp(overview.calendars_updated_at))}</strong></p>
   <p class="status">tado° aktualisiert: <strong id="tado">{escape(format_timestamp(overview.tado_updated_at))}</strong></p>
   <div class="actions">
@@ -437,24 +449,68 @@ def _render_week(days) -> str:
     )
 
 
-def _render_day(day, selected: bool) -> str:
-    if day.entries:
-        items = "\n".join(
-            "<li><span class=\"when\">"
-            f"{escape(entry.when)}</span> {escape(entry.title)} "
-            f"<span class=\"cals\">{escape(', '.join(entry.calendars))}</span></li>"
-            for entry in day.entries
-        )
-        events = f"<ul class=\"events\">\n{items}\n</ul>"
-    else:
-        events = "<p class=\"empty\">Keine Termine.</p>"
+_MARKDOWN_LINK = re.compile(r"\[([^\]\n]+)\]\(([^)\s]+)\)")
 
+
+def _render_intro(source: str | None) -> str:
+    if not source or not source.strip():
+        return ""
+    paragraphs = [
+        f"<p>{_render_markdown_inline(part.strip())}</p>"
+        for part in re.split(r"\n\s*\n", source.strip())
+        if part.strip()
+    ]
+    return f'<div class="intro">{"".join(paragraphs)}</div>'
+
+
+def _render_markdown_inline(text: str) -> str:
+    pieces = []
+    cursor = 0
+    for match in _MARKDOWN_LINK.finditer(text):
+        pieces.append(escape(text[cursor:match.start()]))
+        label, url = match.group(1), match.group(2)
+        if url.startswith("emailto:"):
+            url = "mailto:" + url[len("emailto:"):]
+        if url.startswith(("http://", "https://", "mailto:")):
+            pieces.append(
+                f'<a href="{escape(url, quote=True)}">{escape(label)}</a>'
+            )
+        else:
+            pieces.append(escape(match.group(0)))
+        cursor = match.end()
+    pieces.append(escape(text[cursor:]))
+    return "".join(pieces).replace("\n", "<br>")
+
+
+def _render_entries(entries, empty: str, *, show_calendars: bool = True) -> str:
+    if not entries:
+        return f'<p class="empty">{empty}</p>'
+    items = "\n".join(
+        "<li><span class=\"when\">"
+        f"{escape(entry.when)}</span> {escape(entry.title)}"
+        f"{_render_calendars(entry) if show_calendars else ''}</li>"
+        for entry in entries
+    )
+    return f"<ul class=\"events\">\n{items}\n</ul>"
+
+
+def _render_calendars(entry) -> str:
+    if not entry.calendars:
+        return ""
+    return f' <span class="cals">{escape(", ".join(entry.calendars))}</span>'
+
+
+def _render_day(day, selected: bool) -> str:
+    events = _render_entries(day.entries, "Keine Termine.")
+    fixed = _render_entries(day.fixed_entries, "Keine festen Termine.", show_calendars=False)
     rooms = "\n".join(_render_room(room) for room in day.rooms)
     hidden = "" if selected else " hidden"
     return f"""<section class="day-detail" data-date="{day.day.isoformat()}"{hidden}>
   <h2>{escape(day.heading)}</h2>
   <h3>Termine</h3>
   {events}
+  <h3>Feste Termine</h3>
+  {fixed}
   <h3>Heizpläne</h3>
   {rooms}
 </section>"""

@@ -25,6 +25,7 @@ from services.overview import (
     entries_for_day,
     format_day_heading,
     format_peak,
+    format_polling_interval,
     format_timestamp,
     format_week_range,
     segments_from_schedule,
@@ -60,6 +61,8 @@ class OverviewFormattingTest(unittest.TestCase):
         moment = datetime(2026, 12, 5, 14, 22, tzinfo=tz.tzlocal())
         self.assertEqual(format_timestamp(moment), "5. Dez 2026, 14:22")
         self.assertEqual(format_timestamp(None), "noch nie")
+        self.assertEqual(format_polling_interval(15), "Eine Aktualisierung erfolgt alle 15 Minuten.")
+        self.assertEqual(format_polling_interval(1), "Eine Aktualisierung erfolgt jede Minute.")
         self.assertEqual(format_day_heading(date(2026, 3, 1)), "Sonntag, 1. März 2026")
         march = datetime(2026, 3, 1, 9, 5, tzinfo=tz.tzlocal())
         self.assertEqual(format_timestamp(march), "1. Mär 2026, 09:05")
@@ -133,8 +136,12 @@ class OverviewEntriesTest(unittest.TestCase):
         monday = overview.days[0].entries
         self.assertEqual([(entry.title, entry.when, entry.calendars) for entry in monday], [
             ("Chor", "10:00–11:00", ("Saal",)),
-            ("Plan", "19:00–21:00", ("Plan", "Jugend")),
+            ("Plan", "19:00–21:00", ("Jugend",)),
         ])
+        self.assertEqual(
+            [(entry.title, entry.when, entry.calendars) for entry in overview.days[0].fixed_entries],
+            [("Plan", "19:00–21:00", ("Plan",))],
+        )
         self.assertEqual(overview.days[1].entries, ())
         self.assertEqual(overview.days[2].entries, ())
         self.assertEqual(overview.days[0].rooms[0].name, "Wohnzimmer")
@@ -302,6 +309,42 @@ class RenderPageTest(unittest.TestCase):
         self.assertIn('data-cooldown="0"', ready)
         self.assertIn('<button id="refresh" type="button">', ready)
         self.assertIn('<button id="full-refresh" type="button">', ready)
+
+    def test_intro_polling_interval_and_fixed_schedules_are_separate(self):
+        day = DayOverview(date(2026, 12, 7), "Montag, 7. Dezember 2026", (), ())
+        overview = Overview(
+            None, None, False, None, (day,),
+            polling_minutes=15,
+            intro="Zeile\n\n[Login](https://vg-sh.church.tools)\n[Mail](emailto:a@b.de)\n<script>",
+        )
+        page = render_page(overview, home_assistant_url="https://ha.example/")
+
+        self.assertIn("<p>Zeile</p>", page)
+        self.assertIn('<a href="https://vg-sh.church.tools">Login</a>', page)
+        self.assertIn('<a href="mailto:a@b.de">Mail</a>', page)
+        self.assertIn("&lt;script&gt;", page)
+        self.assertLess(page.index("alle 15 Minuten"), page.index("Kalender aktualisiert"))
+        self.assertLess(page.index("<h1>Heizplan</h1>"), page.index("<p>Zeile</p>"))
+        self.assertIn("<h3>Feste Termine</h3>", page)
+        self.assertIn("Keine festen Termine.", page)
+        self.assertLess(page.index("<h3>Termine</h3>"), page.index("<h3>Feste Termine</h3>"))
+        self.assertLess(page.index("<h3>Feste Termine</h3>"), page.index("<h3>Heizpläne</h3>"))
+        self.assertIn("werden in Home Assistant vorgenommen:", page)
+        self.assertLess(page.index("vorgenommen:"), page.index('class="ha-link"><a'))
+
+    def test_fixed_schedules_are_shown_once_by_name(self):
+        booking = CalendarEntry(10 * 60, 11 * 60, "Chorprobe", ("Saal",))
+        fixed = CalendarEntry(6 * 60, 22 * 60, "Grundtemperatur UG tagsüber", ("Grundtemperatur UG tagsüber",))
+        day = DayOverview(
+            date(2026, 12, 7), "Montag, 7. Dezember 2026", (booking,), (), (fixed,),
+        )
+        page = render_page(Overview(None, None, False, None, (day,)))
+
+        fixed_html = page.split("<h3>Feste Termine</h3>", 1)[1].split("<h3>Heizpläne</h3>", 1)[0]
+        self.assertIn("06:00–22:00</span> Grundtemperatur UG tagsüber", fixed_html)
+        self.assertEqual(fixed_html.count("Grundtemperatur UG tagsüber"), 1)
+        self.assertNotIn("cals", fixed_html)
+        self.assertIn('<span class="cals">Saal</span>', page)
 
 
 def _with_entry(overview):

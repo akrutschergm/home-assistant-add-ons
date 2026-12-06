@@ -8,12 +8,16 @@
 
 - Optional schedule `temperature`. It replaces the cold temperature for that block, stays on the clock, and bookings still overlay the warm temperature.
 - Optional `home_assistant_url`. The page links to Home Assistant when the address is set.
+- Optional `intro` in Markdown, shown under the page heading. Paragraphs and links are rendered.
 - Button to send the calculated schedules to tado° even when they match the cache.
 
 ### Changed
 
 - A poll and the refresh button write a zone-day whenever the calculated schedule differs from the tado° cache.
 - Both update buttons stay disabled until one minute after the last calendar update.
+- The page states the polling interval above the timestamps.
+- Fixed weekly schedules are listed under their own heading, separate from calendar bookings. Their name is shown once.
+- The Home Assistant link is introduced by a sentence about the settings made there.
 
 ## 0.6.1
 

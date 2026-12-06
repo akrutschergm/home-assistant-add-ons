@@ -69,6 +69,7 @@ class CoreSettings(BaseModel):
     heating: Optional[HeatingSettings] = None
     assignments: List[AssignmentSettings] = []
     home_assistant_url: Optional[str] = None
+    intro: Optional[str] = None
 
     @field_validator('home_assistant_url')
     def home_assistant_url_is_http(cls, v):
