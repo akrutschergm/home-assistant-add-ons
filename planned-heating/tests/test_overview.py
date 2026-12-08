@@ -276,26 +276,6 @@ class RenderPageTest(unittest.TestCase):
         self.assertIn('style="grid-column:6;grid-row:3"', page)
         self.assertIn('data-date="2026-12-06" aria-pressed="true"', page)
 
-    def test_home_assistant_link_follows_the_configured_address(self):
-        overview = Overview(None, None, False, None, ())
-
-        bare = render_page(overview)
-        linked = render_page(overview, home_assistant_url='http://ha.local/?a=1&b="2"')
-
-        self.assertNotIn('class="ha-link"', bare)
-        self.assertIn(
-            '<p class="ha-link"><a href="http://ha.local/?a=1&amp;b=&quot;2&quot;" target="_top">Home Assistant</a></p>',
-            linked,
-        )
-        self.assertLess(linked.index("</button>"), linked.index('class="ha-link"><a'))
-        self.assertIsNone(CoreSettings(assignments=[], home_assistant_url="  ").home_assistant_url)
-        self.assertEqual(
-            CoreSettings(assignments=[], home_assistant_url="https://ha.example/").home_assistant_url,
-            "https://ha.example/",
-        )
-        with self.assertRaises(ValueError):
-            CoreSettings(assignments=[], home_assistant_url="javascript:alert(1)")
-
     def test_both_buttons_stay_disabled_for_a_minute_after_the_last_update(self):
         moment = datetime(2026, 12, 6, 22, 0, tzinfo=tz.tzlocal())
         overview = Overview(moment, None, False, None, ())
@@ -317,10 +297,10 @@ class RenderPageTest(unittest.TestCase):
             polling_minutes=15,
             intro="Zeile\n\n[Login](https://vg-sh.church.tools)\n[Mail](emailto:a@b.de)\n<script>",
         )
-        page = render_page(overview, home_assistant_url="https://ha.example/")
+        page = render_page(overview)
 
         self.assertIn("<p>Zeile</p>", page)
-        self.assertIn('<a href="https://vg-sh.church.tools">Login</a>', page)
+        self.assertIn('<a href="https://vg-sh.church.tools" target="_top">Login</a>', page)
         self.assertIn('<a href="mailto:a@b.de">Mail</a>', page)
         self.assertIn("&lt;script&gt;", page)
         self.assertLess(page.index("alle 15 Minuten"), page.index("Kalender aktualisiert"))
@@ -329,8 +309,28 @@ class RenderPageTest(unittest.TestCase):
         self.assertIn("Keine festen Termine.", page)
         self.assertLess(page.index("<h3>Termine</h3>"), page.index("<h3>Feste Termine</h3>"))
         self.assertLess(page.index("<h3>Feste Termine</h3>"), page.index("<h3>Heizpläne</h3>"))
-        self.assertIn("werden in Home Assistant vorgenommen:", page)
-        self.assertLess(page.index("vorgenommen:"), page.index('class="ha-link"><a'))
+        self.assertLess(page.index('class="week-range"'), page.index('class="day-detail"'))
+
+    def test_outtro_is_markdown_before_the_week(self):
+        day = DayOverview(date(2026, 12, 7), "Montag, 7. Dezember 2026", (), ())
+        overview = Overview(
+            None, None, False, None, (day,),
+            outtro=(
+                "Weitere Einstellungen werden in "
+                "[Home Assistant](http://ha.local/?a=1&b=\"2\") vorgenommen.\n"
+                "<script>"
+            ),
+        )
+
+        page = render_page(overview)
+
+        self.assertIn(
+            '<a href="http://ha.local/?a=1&amp;b=&quot;2&quot;" target="_top">Home Assistant</a>',
+            page,
+        )
+        self.assertIn("&lt;script&gt;", page)
+        self.assertLess(page.index("</button>"), page.index('class="outtro"'))
+        self.assertLess(page.index('class="outtro"'), page.index('class="week-range"'))
 
     def test_fixed_schedules_are_shown_once_by_name(self):
         booking = CalendarEntry(10 * 60, 11 * 60, "Chorprobe", ("Saal",))

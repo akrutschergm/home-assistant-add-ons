@@ -1,8 +1,10 @@
 polling_minutes: 15
-# home_assistant_url: "http://homeassistant.local:8123"
 # intro: |
 #   Der Heizplan wird für die nächsten 7 Tage im Voraus berechnet.
 #   [ChurchTools](https://example.church.tools)
+# outtro: |
+#   Weitere Einstellungen werden in [Home Assistant](http://homeassistant.local:8123) vorgenommen.
+#   Fragen zum Heizplan an [Alex](mailto:alex@example.com)
 schedules:
   - name: "Office Room Schedule"
     start: "06:00:00"

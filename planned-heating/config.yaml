@@ -1,7 +1,7 @@
 ---
 name: "Planned heating with Tado°"
 description: "Continuously sets tado° heating shedules according to ChurchTools resource bookings."
-version: "0.6.2"
+version: "0.6.3"
 slug: "planned_heating"
 init: false
 arch:
@@ -62,8 +62,8 @@ schema:
       calendar_names:
         - str
   log_level: "list(DEBUG|INFO|WARNING|ERROR|CRITICAL)"
-  home_assistant_url: "url?"
   intro: "str?"
+  outtro: "str?"
 startup: services
 ingress: true
 ingress_port: 8000

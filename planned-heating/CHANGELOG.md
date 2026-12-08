@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.6.3
+
+2026-12-08
+
+### Added
+
+- Optional `outtro` in Markdown, shown after the update buttons on the sidebar page and the direct page. The week overview and the selected day follow it.
+
+### Changed
+
+- **Breaking:** `home_assistant_url` is removed. The Home Assistant link belongs in `outtro`.
+
 ## 0.6.2
 
 2026-12-06

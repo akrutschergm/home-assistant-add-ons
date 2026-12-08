@@ -2,7 +2,6 @@ from datetime import time
 import json
 from pydantic import BaseModel, field_validator
 from typing import List, Optional
-from urllib.parse import urlparse
 import yaml
 
 
@@ -68,20 +67,8 @@ class CoreSettings(BaseModel):
     churchtools: Optional[ChurchToolsSettings] = None
     heating: Optional[HeatingSettings] = None
     assignments: List[AssignmentSettings] = []
-    home_assistant_url: Optional[str] = None
     intro: Optional[str] = None
-
-    @field_validator('home_assistant_url')
-    def home_assistant_url_is_http(cls, v):
-        if v is None:
-            return None
-        v = v.strip()
-        if not v:
-            return None
-        parsed = urlparse(v)
-        if parsed.scheme not in ("http", "https") or not parsed.netloc:
-            raise ValueError('home_assistant_url must be an http or https address')
-        return v
+    outtro: Optional[str] = None
 
     @field_validator('polling_minutes')
     def polling_minutes_in_range(cls, v):

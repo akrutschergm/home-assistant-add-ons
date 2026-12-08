@@ -74,13 +74,12 @@ def create_app(queue: asyncio.Queue, activity: Activity, status_store: UiStatusS
     return app
 
 
-def load_overview(app: web.Application) -> tuple[Overview, str | None]:
+def load_overview(app: web.Application) -> Overview:
     activity: Activity = app[ACTIVITY_KEY]
     status_store: UiStatusStore = app[STATUS_KEY]
     try:
         config = CoreSettings.load_from(app[CONFIG_KEY])
-        overview = build_overview(config, app[DATA_DIR_KEY], status_store.status, activity.busy)
-        return overview, config.home_assistant_url
+        return build_overview(config, app[DATA_DIR_KEY], status_store.status, activity.busy)
     except Exception as exc:
         logging.getLogger(__name__).exception("Could not build the web UI overview")
         return Overview(
@@ -89,14 +88,14 @@ def load_overview(app: web.Application) -> tuple[Overview, str | None]:
             running=activity.busy,
             last_error=str(exc).strip() or exc.__class__.__name__,
             days=(),
-        ), None
+        )
 
 
 async def handle_index(request: web.Request) -> web.Response:
-    overview, home_assistant_url = load_overview(request.app)
+    overview = load_overview(request.app)
     ingress_path = request.headers.get("X-Ingress-Path", "")
     return web.Response(
-        text=render_page(overview, ingress_path, home_assistant_url),
+        text=render_page(overview, ingress_path),
         content_type="text/html",
         charset="utf-8",
     )
@@ -152,8 +151,7 @@ def _iso(moment) -> str | None:
     return moment.isoformat()
 
 
-def render_page(overview: Overview, ingress_path: str = "", home_assistant_url: str | None = None,
-                now: datetime | None = None) -> str:
+def render_page(overview: Overview, ingress_path: str = "", now: datetime | None = None) -> str:
     prefix = (ingress_path or "").rstrip("/")
     base = escape(f"{prefix}/" if prefix else "/", quote=True)
     running = "true" if overview.running else "false"
@@ -163,16 +161,8 @@ def render_page(overview: Overview, ingress_path: str = "", home_assistant_url: 
     if overview.last_error:
         error = f'<p class="error">Aktualisierung fehlgeschlagen: {escape(overview.last_error)}</p>'
 
-    home_link = ""
-    if home_assistant_url:
-        home_link = (
-            '<p class="ha-note">Weitere Einstellungen (Raumzuordnung, Temperaturen, '
-            'Vorlaufzeiten, sonstige Heizphasen) werden in Home Assistant vorgenommen:</p>'
-            '<p class="ha-link"><a href="'
-            + escape(home_assistant_url, quote=True)
-            + '" target="_top">Home Assistant</a></p>'
-        )
-    intro = _render_intro(overview.intro)
+    intro = _render_markdown_block(overview.intro, "intro")
+    outtro = _render_markdown_block(overview.outtro, "outtro")
     polling = ""
     if overview.polling_minutes:
         polling = f'<p class="status">{escape(format_polling_interval(overview.polling_minutes))}</p>'
@@ -225,10 +215,9 @@ h3 {{ font-size: 0.95rem; margin: 0.9rem 0 0.4rem; color: var(--muted); font-wei
   cursor: pointer;
 }}
 .actions button:disabled {{ opacity: 0.55; cursor: default; }}
-.intro p {{ margin: 0.35rem 0 0.7rem; }}
-.intro a, .ha-link a {{ color: #1d4e89; }}
-.ha-note {{ margin: 0.75rem 0 0.2rem; }}
-.ha-link {{ margin: 0; }}
+.intro p, .outtro p {{ margin: 0.35rem 0 0.7rem; }}
+.intro a, .outtro a {{ color: #1d4e89; }}
+.outtro {{ margin-top: 0.75rem; }}
 .week-range {{ margin: 1.3rem 0 0.7rem; font-size: 1.05rem; font-weight: 700; }}
 .week-grid {{
   display: grid;
@@ -326,8 +315,8 @@ h3 {{ font-size: 0.95rem; margin: 0.9rem 0 0.4rem; color: var(--muted); font-wei
     <button id="refresh" type="button"{disabled}>Jetzt aktualisieren</button>
     <button id="full-refresh" type="button"{disabled}>Vollständig aktualisieren</button>
   </div>
-  {home_link}
   {error}
+  {outtro}
   {week}
   {days}
 </main>
@@ -452,15 +441,21 @@ def _render_week(days) -> str:
 _MARKDOWN_LINK = re.compile(r"\[([^\]\n]+)\]\(([^)\s]+)\)")
 
 
-def _render_intro(source: str | None) -> str:
+def _render_markdown_block(source: str | None, css_class: str) -> str:
+    paragraphs = _markdown_paragraphs(source)
+    if not paragraphs:
+        return ""
+    return f'<div class="{css_class}">{paragraphs}</div>'
+
+
+def _markdown_paragraphs(source: str | None) -> str:
     if not source or not source.strip():
         return ""
-    paragraphs = [
+    return "".join(
         f"<p>{_render_markdown_inline(part.strip())}</p>"
         for part in re.split(r"\n\s*\n", source.strip())
         if part.strip()
-    ]
-    return f'<div class="intro">{"".join(paragraphs)}</div>'
+    )
 
 
 def _render_markdown_inline(text: str) -> str:
@@ -472,8 +467,9 @@ def _render_markdown_inline(text: str) -> str:
         if url.startswith("emailto:"):
             url = "mailto:" + url[len("emailto:"):]
         if url.startswith(("http://", "https://", "mailto:")):
+            target = ' target="_top"' if url.startswith(("http://", "https://")) else ""
             pieces.append(
-                f'<a href="{escape(url, quote=True)}">{escape(label)}</a>'
+                f'<a href="{escape(url, quote=True)}"{target}>{escape(label)}</a>'
             )
         else:
             pieces.append(escape(match.group(0)))

@@ -83,19 +83,18 @@ class WebUiTest(IsolatedAsyncioTestCase):
         self.assertIn("Jetzt aktualisieren", text)
         self.assertIn("Vollständig aktualisieren", text)
         self.assertIn("Noch kein Heizplan.", text)
-        self.assertNotIn('class="ha-link"', text)
+        self.assertNotIn("home_assistant_url", text)
 
-    async def test_index_links_home_assistant_when_the_address_is_configured(self):
+    async def test_index_shows_the_outtro_link(self):
         with open(self.config_file, "a", encoding="utf-8") as stream:
-            stream.write('home_assistant_url: "http://homeassistant.local:8123"\n')
+            stream.write('outtro: "Siehe [Home Assistant](http://homeassistant.local:8123)"\n')
 
         async with self.client.get("/") as response:
             text = await response.text()
             self.assertEqual(response.status, 200)
 
-        self.assertLess(text.index("</button>"), text.index('class="ha-link"><a'))
-        self.assertIn('href="http://homeassistant.local:8123"', text)
-        self.assertIn(">Home Assistant</a>", text)
+        self.assertLess(text.index("</button>"), text.index('class="outtro"'))
+        self.assertIn('href="http://homeassistant.local:8123" target="_top">Home Assistant</a>', text)
 
     async def test_refresh_enqueues_one_manual_run_and_rejects_the_next_click(self):
         async with self.client.post("/api/refresh") as response:

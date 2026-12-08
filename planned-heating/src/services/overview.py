@@ -71,6 +71,7 @@ class Overview:
     days: tuple[DayOverview, ...]
     polling_minutes: Optional[int] = None
     intro: Optional[str] = None
+    outtro: Optional[str] = None
 
 
 def format_clock(minutes: int) -> str:
@@ -246,6 +247,7 @@ def build_overview(
         days=days,
         polling_minutes=config.polling_minutes,
         intro=config.intro,
+        outtro=config.outtro,
     )
 
 
