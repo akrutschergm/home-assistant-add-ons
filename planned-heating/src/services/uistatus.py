@@ -3,6 +3,7 @@ import json
 import logging
 import os
 from pydantic import BaseModel, ValidationError
+from services.runerror import user_facing_message
 from typing import Optional
 
 
@@ -46,6 +47,5 @@ class UiStatusStore:
         self.save()
 
     def record_failure(self, error: BaseException) -> None:
-        text = str(error).strip() or error.__class__.__name__
-        self.status.last_error = text
+        self.status.last_error = user_facing_message(error)
         self.save()

@@ -10,11 +10,13 @@ import os
 import tempfile
 import unittest
 
+from models.adhoc import AdHocBooking, AdHocStore
 from models.events import AllCalendarEvents, CalendarEvents, Event
 from models.schedules import Block, DailySchedule
 from models.settings import AssignmentSettings, CoreSettings, SchedulesSettings
 from models.tadoschedules import HomeSchedules, ZoneSchedules
 from services.overview import (
+    AdHocEntry,
     CalendarEntry,
     DayOverview,
     Overview,
@@ -105,17 +107,25 @@ class OverviewEntriesTest(unittest.TestCase):
             ("Nacht", "00:00–01:30"),
         ])
 
-    def test_build_includes_fixed_schedules_cache_files_and_zone_order(self):
+    def test_build_includes_cache_files_ad_hoc_bookings_and_zone_order(self):
         with tempfile.TemporaryDirectory() as directory:
-            self._write_json(os.path.join(directory, "ical_calendar_events.json"), _events(
-                "Jugend",
-                [Event(start=_at(MONDAY, 19), end=_at(MONDAY, 21), name="Plan")],
-            ))
-            self._write_json(os.path.join(directory, "churchtools_resource_events.json"), _events(
-                "Saal",
-                [Event(start=_at(MONDAY, 10), end=_at(MONDAY, 11), name="Chor")],
-            ))
+            self._write_json(os.path.join(directory, "ical_calendar_events.json"), AllCalendarEvents(events={
+                "Jugend": CalendarEvents(name="Jugend", events=[
+                    Event(start=_at(MONDAY, 19), end=_at(MONDAY, 21), name="Plan"),
+                ]),
+                "Saal": CalendarEvents(name="Saal", events=[
+                    Event(start=_at(MONDAY, 10), end=_at(MONDAY, 11), name="Chor"),
+                ]),
+            }))
             self._write_json(os.path.join(directory, "tado_schedules.json"), self._home_schedules())
+            AdHocStore(directory).add(AdHocBooking(
+                id="a" * 32, date=MONDAY, start=time(9, 0), end=time(12, 30),
+                calendar_names=["Saal", "Küche"],
+            ))
+            AdHocStore(directory).add(AdHocBooking(
+                id="b" * 32, date=TUESDAY, start=time(19, 0), end=time(21, 30),
+                calendar_names=["Küche"],
+            ))
 
             config = CoreSettings(
                 schedules=[SchedulesSettings(name="Plan", start=time(19, 0), end=time(21, 0), days_of_week="Mon")],
@@ -139,9 +149,15 @@ class OverviewEntriesTest(unittest.TestCase):
             ("Plan", "19:00–21:00", ("Jugend",)),
         ])
         self.assertEqual(
-            [(entry.title, entry.when, entry.calendars) for entry in overview.days[0].fixed_entries],
-            [("Plan", "19:00–21:00", ("Plan",))],
+            [(entry.when, entry.calendars) for entry in overview.days[0].ad_hoc_entries],
+            [("09:00–12:30", ("Saal", "Küche"))],
         )
+        self.assertEqual(
+            [(entry.when, entry.calendars) for entry in overview.days[1].ad_hoc_entries],
+            [("19:00–21:30", ("Küche",))],
+        )
+        self.assertEqual(overview.days[2].ad_hoc_entries, ())
+        self.assertEqual(overview.calendar_names, ("Saal", "Küche"))
         self.assertEqual(overview.days[1].entries, ())
         self.assertEqual(overview.days[2].entries, ())
         self.assertEqual(overview.days[0].rooms[0].name, "Wohnzimmer")
@@ -276,26 +292,6 @@ class RenderPageTest(unittest.TestCase):
         self.assertIn('style="grid-column:6;grid-row:3"', page)
         self.assertIn('data-date="2026-12-06" aria-pressed="true"', page)
 
-    def test_home_assistant_link_follows_the_configured_address(self):
-        overview = Overview(None, None, False, None, ())
-
-        bare = render_page(overview)
-        linked = render_page(overview, home_assistant_url='http://ha.local/?a=1&b="2"')
-
-        self.assertNotIn('class="ha-link"', bare)
-        self.assertIn(
-            '<p class="ha-link"><a href="http://ha.local/?a=1&amp;b=&quot;2&quot;" target="_top">Home Assistant</a></p>',
-            linked,
-        )
-        self.assertLess(linked.index("</button>"), linked.index('class="ha-link"><a'))
-        self.assertIsNone(CoreSettings(assignments=[], home_assistant_url="  ").home_assistant_url)
-        self.assertEqual(
-            CoreSettings(assignments=[], home_assistant_url="https://ha.example/").home_assistant_url,
-            "https://ha.example/",
-        )
-        with self.assertRaises(ValueError):
-            CoreSettings(assignments=[], home_assistant_url="javascript:alert(1)")
-
     def test_both_buttons_stay_disabled_for_a_minute_after_the_last_update(self):
         moment = datetime(2026, 12, 6, 22, 0, tzinfo=tz.tzlocal())
         overview = Overview(moment, None, False, None, ())
@@ -310,40 +306,79 @@ class RenderPageTest(unittest.TestCase):
         self.assertIn('<button id="refresh" type="button">', ready)
         self.assertIn('<button id="full-refresh" type="button">', ready)
 
-    def test_intro_polling_interval_and_fixed_schedules_are_separate(self):
+    def test_intro_polling_interval_and_ad_hoc_bookings_follow_the_entries(self):
         day = DayOverview(date(2026, 12, 7), "Montag, 7. Dezember 2026", (), ())
         overview = Overview(
             None, None, False, None, (day,),
             polling_minutes=15,
             intro="Zeile\n\n[Login](https://vg-sh.church.tools)\n[Mail](emailto:a@b.de)\n<script>",
         )
-        page = render_page(overview, home_assistant_url="https://ha.example/")
+        page = render_page(overview)
 
         self.assertIn("<p>Zeile</p>", page)
-        self.assertIn('<a href="https://vg-sh.church.tools">Login</a>', page)
+        self.assertIn('<a href="https://vg-sh.church.tools" target="_top">Login</a>', page)
         self.assertIn('<a href="mailto:a@b.de">Mail</a>', page)
         self.assertIn("&lt;script&gt;", page)
         self.assertLess(page.index("alle 15 Minuten"), page.index("Kalender aktualisiert"))
         self.assertLess(page.index("<h1>Heizplan</h1>"), page.index("<p>Zeile</p>"))
-        self.assertIn("<h3>Feste Termine</h3>", page)
-        self.assertIn("Keine festen Termine.", page)
-        self.assertLess(page.index("<h3>Termine</h3>"), page.index("<h3>Feste Termine</h3>"))
-        self.assertLess(page.index("<h3>Feste Termine</h3>"), page.index("<h3>Heizpläne</h3>"))
-        self.assertIn("werden in Home Assistant vorgenommen:", page)
-        self.assertLess(page.index("vorgenommen:"), page.index('class="ha-link"><a'))
+        self.assertIn("<h3>Ad-hoc Buchungen</h3>", page)
+        self.assertIn("Keine Buchungen.", page)
+        self.assertIn("Hinzufügen", page)
+        self.assertNotIn("Bearbeiten", page)
+        self.assertNotIn("Feste Termine", page)
+        self.assertLess(page.index("<h3>Termine</h3>"), page.index("<h3>Ad-hoc Buchungen</h3>"))
+        self.assertLess(page.index("<h3>Ad-hoc Buchungen</h3>"), page.index("<h3>Heizpläne</h3>"))
+        self.assertLess(page.index('class="week-range"'), page.index('class="day-detail"'))
 
-    def test_fixed_schedules_are_shown_once_by_name(self):
-        booking = CalendarEntry(10 * 60, 11 * 60, "Chorprobe", ("Saal",))
-        fixed = CalendarEntry(6 * 60, 22 * 60, "Grundtemperatur UG tagsüber", ("Grundtemperatur UG tagsüber",))
-        day = DayOverview(
-            date(2026, 12, 7), "Montag, 7. Dezember 2026", (booking,), (), (fixed,),
+    def test_outtro_is_markdown_before_the_week(self):
+        day = DayOverview(date(2026, 12, 7), "Montag, 7. Dezember 2026", (), ())
+        overview = Overview(
+            None, None, False, None, (day,),
+            outtro=(
+                "Weitere Einstellungen werden in "
+                "[Home Assistant](http://ha.local/?a=1&b=\"2\") vorgenommen.\n"
+                "<script>"
+            ),
         )
-        page = render_page(Overview(None, None, False, None, (day,)))
 
-        fixed_html = page.split("<h3>Feste Termine</h3>", 1)[1].split("<h3>Heizpläne</h3>", 1)[0]
-        self.assertIn("06:00–22:00</span> Grundtemperatur UG tagsüber", fixed_html)
-        self.assertEqual(fixed_html.count("Grundtemperatur UG tagsüber"), 1)
-        self.assertNotIn("cals", fixed_html)
+        page = render_page(overview)
+
+        self.assertIn(
+            '<a href="http://ha.local/?a=1&amp;b=&quot;2&quot;" target="_top">Home Assistant</a>',
+            page,
+        )
+        self.assertIn("&lt;script&gt;", page)
+        self.assertLess(page.index("</button>"), page.index('class="outtro"'))
+        self.assertLess(page.index('class="outtro"'), page.index('class="week-range"'))
+
+    def test_ad_hoc_bookings_replace_fixed_schedules_on_the_selected_day(self):
+        booking = CalendarEntry(10 * 60, 11 * 60, "Chorprobe", ("Saal",))
+        ad_hoc = AdHocEntry("a" * 32, 9 * 60, 12 * 60 + 30, ("Saal", "Küche"))
+        later = AdHocEntry("b" * 32, 19 * 60, 21 * 60 + 30, ("Kleiner Saal", "Küche"))
+        day = DayOverview(
+            date(2026, 12, 7), "Montag, 7. Dezember 2026", (booking,), (), (ad_hoc, later),
+        )
+        page = render_page(Overview(
+            None, None, False, None, (day,),
+            calendar_names=("Saal", "Kleiner Saal", "Küche"),
+        ))
+
+        self.assertNotIn("Feste Termine", page)
+        self.assertNotIn("Grundtemperatur", page)
+        section = page.split("<h3>Ad-hoc Buchungen</h3>", 1)[1].split("<h3>Heizpläne</h3>", 1)[0]
+        self.assertIn("09:00–12:30", section)
+        self.assertIn("19:00–21:30", section)
+        self.assertIn('<span class="cals">Saal, Küche</span>', section)
+        self.assertIn('<span class="cals">Kleiner Saal, Küche</span>', section)
+        self.assertIn("Hinzufügen", section)
+        self.assertIn("Bearbeiten", section)
+        self.assertIn("Neue Ad-hoc Buchung", section)
+        self.assertIn("Ad-hoc Buchung bearbeiten oder löschen", section)
+        self.assertIn('value="Saal"', section)
+        self.assertIn('value="Kleiner Saal"', section)
+        self.assertIn('value="Küche"', section)
+        self.assertIn(f'value="{"a" * 32}"', section)
+        self.assertIn("checked", section)
         self.assertIn('<span class="cals">Saal</span>', page)
 
 

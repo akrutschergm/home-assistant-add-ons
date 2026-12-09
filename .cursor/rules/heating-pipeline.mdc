@@ -10,8 +10,8 @@ alwaysApply: false
 
 1. `services.timer` — first tick after 10s (`full_update` if `full_update_on_first_run`), then aligned to `polling_minutes`. Every tick recalculates the week and writes zone-days that differ from `tado_schedules.json`. `full_update` writes the calculated schedules even when they match the cache.
 2. `services.filewatcher` — polls config mtime every 1s; intended to enqueue `config_changed`.
-3. `services.core.Service` — reloads `CoreSettings` per message and runs `Worker.execute`. On success it stores `calendars_updated_at` in `{data_dir}/ui_status.json`. It stores `tado_updated_at` only when a zone-day was sent to the tado API. A failed run leaves both timestamps unchanged and stores `last_error`.
-4. `services.web` — German UI on `--web-port` (8000 in the add-on, ingress only). Optional `intro` is Markdown (paragraphs and links) under the heading. The polling interval is stated above the timestamps. Bookings are listed under **Termine** with their calendar. Fixed schedules are listed under **Feste Termine** by time and name. **Jetzt aktualisieren** enqueues `manual_refresh`. **Vollständig aktualisieren** enqueues `full_update` as well. Neither button enqueues a second run while one is queued or running, and neither is accepted until a minute after `calendars_updated_at`.
+3. `services.core.Service` — reloads `CoreSettings` per message and runs `Worker.execute`. On success it stores `calendars_updated_at` in `{data_dir}/ui_status.json`. It stores `tado_updated_at` only when a zone-day was sent to the tado API. A failed run leaves both timestamps unchanged and stores `last_error` as one German sentence: calendar retrieval (iCal), tado API communication, or internal processing. Each sentence ends with „Bitte wende dich an die Ansprechperson.“ The exception text and traceback stay in the log. A failure while building the page uses the internal sentence and does not persist the exception text.
+4. `services.web` — German UI on `--web-port` (8000 in the add-on, ingress only). Optional `intro` and `outtro` are Markdown (paragraphs and links). The intro sits under the heading. The outtro sits after the buttons; the week and the selected day follow it. The polling interval is stated above the timestamps. Bookings are listed under **Termine** with their calendar. The selected day lists **Ad-hoc Buchungen** instead of fixed schedules: time and calendar names, with add, edit, and delete. A saved change is written to `{data_dir}/ad_hoc_bookings.json` and enqueues a schedule run immediately. That run is not held back by the one-minute cooldown. **Jetzt aktualisieren** enqueues `manual_refresh`. **Vollständig aktualisieren** enqueues `full_update` as well. Neither button enqueues a second run while one is queued or running, and neither is accepted until a minute after `calendars_updated_at`.
 
 `polling_minutes` is read only at process start. A config edit does not retune the timer until restart. Python accepts only divisors of 60 up to 60 (1, 2, 3, 4, 5, 6, 10, 12, 15, 20, 30, 60). The HA schema `int(1,1440)` is wider; do not treat the schema as the validator.
 
@@ -23,7 +23,7 @@ Events land in one `AllCalendarEvents` dict, keyed by name:
 
 - `schedules` → `EventGenerator` (local time). Names must match `assignments.calendar_names`. Optional `temperature` makes that block a baseline: it replaces `cold` for those hours, is not shifted by `earlystart`, and bookings still overlay `warm`. Without `temperature` the block uses `warm` and `earlystart` like a booking. These never set the “has updates” flag.
 - `ical_calendars` → `ICalRetriever` (URL or file). Cache: `{data_dir}/ical_calendar_events.json`.
-- `churchtools` (only if `url` is set) → resource bookings, status ids 1 and 2. Resource **name** must equal `calendar_names`. Cache: `{data_dir}/churchtools_resource_events.json`.
+- Ad-hoc bookings → `{data_dir}/ad_hoc_bookings.json`. Each booking has a date, a start, an end, and one or more iCal calendar names. Fixed schedule names cannot be selected, and an end in the past is rejected. Those events are added to the named calendars before the week is calculated, so a room assigned to one of those calendars heats them in addition to that calendar's own entries. They use `warm` and `earlystart` like other bookings. Every run deletes bookings from before today. Fixed schedules stay in the calculation and are no longer listed on the day view.
 
 Every run recalculates the week and writes zone-days that differ from `tado_schedules.json`. `full_update` sends the calculated schedules even when they match the cache. An empty home still does not call the tado API.
 
@@ -40,6 +40,5 @@ Temperature must be `0.0` or `5.0`–`25.0`. tado gets timetable id **2** (seven
 Do not “preserve” these; do not rediscover them as mysteries:
 
 - `filewatcher` logs `self.message`, which does not exist, so the config-changed enqueue never runs.
-- `churchtools.get_resource_ids` inserts a name only when the id was **not** found.
 - `DailySchedule.from_events(..., weekday=)` passes a field the model does not have (ignored). `optimize()` is unused and calls `time.total_minutes()`, which does not exist.
 - `main.py` imports `datetime.time` and then shadows it with `import time`.

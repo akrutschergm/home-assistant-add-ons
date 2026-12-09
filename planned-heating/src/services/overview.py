@@ -7,7 +7,7 @@ import os
 from pydantic import ValidationError
 from typing import Optional
 
-from adapter.event_generator import EventGenerator
+from models.adhoc import AdHocBookings, AdHocStore, editable_calendar_names
 from models.events import AllCalendarEvents, Event
 from models.schedules import DailySchedule, end_minutes
 from models.settings import CoreSettings
@@ -54,12 +54,32 @@ class RoomTimeline:
 
 
 @dataclass(frozen=True)
+class AdHocEntry:
+    id: str
+    start_minute: int
+    end_minute: int
+    calendars: tuple[str, ...]
+
+    @property
+    def when(self) -> str:
+        return f"{format_clock(self.start_minute)}–{format_clock(self.end_minute)}"
+
+    @property
+    def start_clock(self) -> str:
+        return format_clock(self.start_minute)
+
+    @property
+    def end_clock(self) -> str:
+        return format_clock(self.end_minute)
+
+
+@dataclass(frozen=True)
 class DayOverview:
     day: date
     heading: str
     entries: tuple[CalendarEntry, ...]
     rooms: tuple[RoomTimeline, ...]
-    fixed_entries: tuple[CalendarEntry, ...] = ()
+    ad_hoc_entries: tuple[AdHocEntry, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -71,6 +91,8 @@ class Overview:
     days: tuple[DayOverview, ...]
     polling_minutes: Optional[int] = None
     intro: Optional[str] = None
+    outtro: Optional[str] = None
+    calendar_names: tuple[str, ...] = ()
 
 
 def format_clock(minutes: int) -> str:
@@ -211,6 +233,21 @@ def entries_for_day(sources: list[AllCalendarEvents], day: date) -> tuple[Calend
     return tuple(entries)
 
 
+def ad_hoc_entries_for_day(bookings: AdHocBookings, day: date) -> tuple[AdHocEntry, ...]:
+    entries = [
+        AdHocEntry(
+            id=booking.id,
+            start_minute=booking.start.hour * 60 + booking.start.minute,
+            end_minute=booking.end.hour * 60 + booking.end.minute,
+            calendars=tuple(booking.calendar_names),
+        )
+        for booking in bookings.bookings
+        if booking.date == day
+    ]
+    entries.sort(key=lambda entry: (entry.start_minute, entry.end_minute, entry.id))
+    return tuple(entries)
+
+
 def build_overview(
     config: CoreSettings,
     data_dir: str,
@@ -222,11 +259,10 @@ def build_overview(
     shown_days = tuple(today + timedelta(days=offset) for offset in range(7))
     directory = data_dir or "./.cache"
 
-    fixed = _fixed_schedules(config, shown_days[0], shown_days[-1])
     bookings = [
         _read_events(os.path.join(directory, "ical_calendar_events.json")),
-        _read_events(os.path.join(directory, "churchtools_resource_events.json")),
     ]
+    ad_hoc = AdHocStore(directory).load()
     home = _read_home_schedules(os.path.join(directory, "tado_schedules.json"))
     days = tuple(
         DayOverview(
@@ -234,7 +270,7 @@ def build_overview(
             heading=format_day_heading(day),
             entries=entries_for_day(bookings, day),
             rooms=_rooms_for_day(config, home, day),
-            fixed_entries=entries_for_day([fixed], day),
+            ad_hoc_entries=ad_hoc_entries_for_day(ad_hoc, day),
         )
         for day in shown_days
     )
@@ -246,13 +282,9 @@ def build_overview(
         days=days,
         polling_minutes=config.polling_minutes,
         intro=config.intro,
+        outtro=config.outtro,
+        calendar_names=editable_calendar_names(config, ad_hoc),
     )
-
-
-def _fixed_schedules(config: CoreSettings, first_day: date, last_day: date) -> AllCalendarEvents:
-    if not config.schedules:
-        return AllCalendarEvents()
-    return EventGenerator(config.schedules).generate_events(first_day, last_day)
 
 
 def _rooms_for_day(config: CoreSettings, home: HomeSchedules, day: date) -> tuple[RoomTimeline, ...]:
