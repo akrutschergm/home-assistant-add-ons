@@ -6,6 +6,7 @@ from adapter.event_generator import EventGenerator
 import asyncio
 from datetime import date, datetime, time, timedelta
 import logging, logging.handlers
+from models.adhoc import AdHocStore
 from models.events import AllCalendarEvents
 from models.schedules import DailySchedule
 from models.settings import CoreSettings
@@ -106,6 +107,13 @@ class Worker:
             self._retrieve_calendar_events(all_events, from_date, to_date)
         except Exception as exc:
             raise CalendarRetrievalError() from exc
+
+        # Ad-hoc bookings heat the rooms of their calendars in addition to
+        # the entries those calendars already have. A booking from before
+        # today is one day behind and leaves the file on this run.
+        ad_hoc = AdHocStore(self.data_dir)
+        ad_hoc.delete_before(from_date)
+        ad_hoc.load().apply_to(all_events, from_date, to_date)
 
         if message.full_update:
             self.logger.info('Performing a full update of all Tado zones.')

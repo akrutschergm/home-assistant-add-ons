@@ -1,12 +1,14 @@
 import asyncio
 from datetime import datetime, timedelta
 from html import escape
+import json
 import logging
 import math
 import re
 
 from aiohttp import web
 
+from models.adhoc import AdHocStore, editable_calendar_names, parse_booking, valid_booking_id
 from models.settings import CoreSettings
 from services.activity import Activity
 from services.core import Message
@@ -21,7 +23,7 @@ from services.overview import (
     format_week_range,
     temperature_color,
 )
-from services.runerror import user_facing_message
+from services.runerror import INTERNAL_MESSAGE, user_facing_message
 from services.uistatus import UiStatusStore
 
 
@@ -72,6 +74,9 @@ def create_app(queue: asyncio.Queue, activity: Activity, status_store: UiStatusS
     app.router.add_get("/api/overview", handle_overview)
     app.router.add_post("/api/refresh", handle_refresh)
     app.router.add_post("/api/full-refresh", handle_full_refresh)
+    app.router.add_post("/api/ad-hoc-bookings", handle_create_ad_hoc)
+    app.router.add_put("/api/ad-hoc-bookings/{booking_id}", handle_update_ad_hoc)
+    app.router.add_delete("/api/ad-hoc-bookings/{booking_id}", handle_delete_ad_hoc)
     return app
 
 
@@ -146,10 +151,265 @@ async def _enqueue_refresh(request: web.Request, full_update: bool) -> web.Respo
     return web.json_response({"started": True})
 
 
+def request_schedule_update(app: web.Application) -> None:
+    """Queue a schedule run that reads the ad-hoc file just written.
+
+    The update buttons wait a minute between calendar fetches. A booking
+    change does not. A run that is only queued has not loaded the file yet.
+    A run already inside the worker needs one follow-up.
+    """
+    activity: Activity = app[ACTIVITY_KEY]
+    queue: asyncio.Queue = app[QUEUE_KEY]
+    if activity.running:
+        if not activity.refresh_queued:
+            queue.put_nowait(Message(manual_refresh=True))
+            activity.refresh_queued = True
+        return
+    if activity.try_reserve_refresh():
+        queue.put_nowait(Message(manual_refresh=True))
+
+
+def _known_calendar_names(app: web.Application) -> set[str]:
+    config = CoreSettings.load_from(app[CONFIG_KEY])
+    bookings = AdHocStore(app[DATA_DIR_KEY]).load()
+    return set(editable_calendar_names(config, bookings))
+
+
+async def handle_create_ad_hoc(request: web.Request) -> web.Response:
+    return await _save_ad_hoc(request, None)
+
+
+async def handle_update_ad_hoc(request: web.Request) -> web.Response:
+    return await _save_ad_hoc(request, request.match_info["booking_id"])
+
+
+async def handle_delete_ad_hoc(request: web.Request) -> web.Response:
+    booking_id = request.match_info["booking_id"]
+    if not valid_booking_id(booking_id):
+        return _booking_not_found()
+    if not AdHocStore(request.app[DATA_DIR_KEY]).delete(booking_id):
+        return _booking_not_found()
+    request_schedule_update(request.app)
+    logging.getLogger(__name__).info("Queued a schedule update after deleting an ad-hoc booking")
+    return web.json_response({"ok": True})
+
+
+async def _save_ad_hoc(request: web.Request, booking_id: str | None) -> web.Response:
+    if booking_id is not None and not valid_booking_id(booking_id):
+        return _booking_not_found()
+    try:
+        payload = await request.json()
+    except Exception:
+        return web.json_response({"error": "Die Buchung konnte nicht gelesen werden."}, status=400)
+    try:
+        known = _known_calendar_names(request.app)
+        booking = parse_booking(payload, known, booking_id)
+    except ValueError as exc:
+        return web.json_response({"error": str(exc)}, status=400)
+    except Exception:
+        logging.getLogger(__name__).exception("Could not read an ad-hoc booking")
+        return web.json_response({"error": INTERNAL_MESSAGE}, status=500)
+
+    store = AdHocStore(request.app[DATA_DIR_KEY])
+    if booking_id is None:
+        store.add(booking)
+    elif not store.replace(booking):
+        return _booking_not_found()
+    request_schedule_update(request.app)
+    logging.getLogger(__name__).info("Queued a schedule update after saving an ad-hoc booking")
+    return web.json_response({"ok": True, "id": booking.id})
+
+
+def _booking_not_found() -> web.Response:
+    return web.json_response({"error": "Die Buchung wurde nicht gefunden."}, status=404)
+
+
 def _iso(moment) -> str | None:
     if moment is None:
         return None
     return moment.isoformat()
+
+
+_AD_HOC_STYLE = """
+.ad-hoc-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 0.55rem 0 0.15rem;
+}
+.ad-hoc-actions button {
+  background: #fff;
+  color: #1d4e89;
+  border: 1px solid #c5d0db;
+  border-radius: 0.4rem;
+  padding: 0.28rem 0.7rem;
+  font: inherit;
+  cursor: pointer;
+}
+.ad-hoc-actions button:disabled { opacity: 0.55; cursor: default; }
+.ad-hoc-when {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem 1.1rem;
+  align-items: center;
+  margin: 0.35rem 0;
+}
+.ad-hoc-when input,
+.ad-hoc-calendars input,
+.ad-hoc-pick input { font: inherit; }
+.ad-hoc-calendars {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 0.9rem;
+  margin: 0.2rem 0 0.35rem;
+}
+.ad-hoc-calendars label,
+.ad-hoc-pick label {
+  display: inline-flex;
+  gap: 0.35rem;
+  align-items: center;
+}
+.ad-hoc-pick label { display: flex; margin: 0.2rem 0; }
+"""
+
+_AD_HOC_SCRIPT = """
+document.querySelectorAll(".ad-hoc").forEach((root) => {
+  const list = root.querySelector(".ad-hoc-list");
+  const form = root.querySelector(".ad-hoc-form");
+  const pick = root.querySelector(".ad-hoc-pick");
+  const formError = form.querySelector(".ad-hoc-error");
+  const formTitle = form.querySelector(".ad-hoc-form-title");
+
+  function show(mode) {
+    list.hidden = mode !== "list";
+    form.hidden = mode !== "form";
+    if (pick) pick.hidden = mode !== "pick";
+  }
+
+  function showFormError(message) {
+    formError.textContent = message;
+    formError.hidden = false;
+  }
+
+  root.querySelector(".ad-hoc-add").addEventListener("click", () => {
+    form.reset();
+    form.elements.id.value = "";
+    formTitle.textContent = "Neue Ad-hoc Buchung";
+    formError.hidden = true;
+    show("form");
+    form.elements.start.focus();
+  });
+
+  root.querySelectorAll(".ad-hoc-cancel").forEach((button) => {
+    button.addEventListener("click", () => {
+      formError.hidden = true;
+      if (pick) {
+        const pickError = pick.querySelector(".ad-hoc-error");
+        if (pickError) pickError.hidden = true;
+      }
+      show("list");
+    });
+  });
+
+  const editMode = root.querySelector(".ad-hoc-edit-mode");
+  if (editMode && pick) {
+    editMode.addEventListener("click", () => show("pick"));
+    pick.addEventListener("submit", (event) => event.preventDefault());
+    pick.querySelector(".ad-hoc-edit").addEventListener("click", () => {
+      const selected = pick.querySelector("input[type=radio]:checked");
+      if (!selected) return;
+      form.reset();
+      form.elements.id.value = selected.value;
+      form.elements.start.value = selected.dataset.start;
+      form.elements.end.value = selected.dataset.end;
+      const names = JSON.parse(selected.dataset.calendars || "[]");
+      form.querySelectorAll("input[name=calendar]").forEach((box) => {
+        box.checked = names.indexOf(box.value) !== -1;
+      });
+      formTitle.textContent = "Ad-hoc Buchung bearbeiten";
+      formError.hidden = true;
+      show("form");
+      form.elements.start.focus();
+    });
+    pick.querySelector(".ad-hoc-delete").addEventListener("click", async () => {
+      const selected = pick.querySelector("input[type=radio]:checked");
+      if (!selected) return;
+      const pickError = pick.querySelector(".ad-hoc-error");
+      let response;
+      try {
+        response = await fetch("api/ad-hoc-bookings/" + selected.value, { method: "DELETE" });
+      } catch (error) {
+        pickError.textContent = "Die Buchung konnte nicht gelöscht werden.";
+        pickError.hidden = false;
+        return;
+      }
+      if (!response.ok) {
+        pickError.textContent = "Die Buchung konnte nicht gelöscht werden.";
+        pickError.hidden = false;
+        return;
+      }
+      location.reload();
+    });
+  }
+
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const names = [];
+    form.querySelectorAll("input[name=calendar]:checked").forEach((box) => names.push(box.value));
+    const start = form.elements.start.value;
+    const end = form.elements.end.value;
+    if (!start || !end) {
+      showFormError("Bitte eine Uhrzeit von und bis angeben.");
+      return;
+    }
+    if (end <= start) {
+      showFormError("Die Endzeit muss nach der Startzeit liegen.");
+      return;
+    }
+    if (!names.length) {
+      showFormError("Bitte mindestens einen Kalender auswählen.");
+      return;
+    }
+    const endAt = new Date(root.dataset.date + "T" + end);
+    if (Number.isNaN(endAt.getTime()) || endAt.getTime() < Date.now()) {
+      showFormError("Das Ende liegt in der Vergangenheit.");
+      return;
+    }
+    formError.hidden = true;
+    const id = form.elements.id.value;
+    const submit = form.querySelector("button[type=submit]");
+    submit.disabled = true;
+    let response;
+    try {
+      response = await fetch(id ? "api/ad-hoc-bookings/" + id : "api/ad-hoc-bookings", {
+        method: id ? "PUT" : "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          date: root.dataset.date,
+          start: start,
+          end: end,
+          calendar_names: names,
+        }),
+      });
+    } catch (error) {
+      submit.disabled = false;
+      showFormError("Die Buchung konnte nicht gespeichert werden.");
+      return;
+    }
+    if (!response.ok) {
+      submit.disabled = false;
+      let message = "Die Buchung konnte nicht gespeichert werden.";
+      try {
+        const data = await response.json();
+        if (data.error) message = data.error;
+      } catch (error) {}
+      showFormError(message);
+      return;
+    }
+    location.reload();
+  });
+});
+"""
 
 
 def render_page(overview: Overview, ingress_path: str = "", now: datetime | None = None) -> str:
@@ -169,7 +429,9 @@ def render_page(overview: Overview, ingress_path: str = "", now: datetime | None
         polling = f'<p class="status">{escape(format_polling_interval(overview.polling_minutes))}</p>'
     selected = overview.days[0].day if overview.days else None
     week = _render_week(overview.days)
-    days = "\n".join(_render_day(day, day.day == selected) for day in overview.days)
+    days = "\n".join(
+        _render_day(day, day.day == selected, overview.calendar_names) for day in overview.days
+    )
     return f"""<!DOCTYPE html>
 <html lang="de">
 <head>
@@ -303,6 +565,7 @@ h3 {{ font-size: 0.95rem; margin: 0.9rem 0 0.4rem; color: var(--muted); font-wei
   font-size: 0.75rem;
   font-variant-numeric: tabular-nums;
 }}
+{_AD_HOC_STYLE}
 </style>
 </head>
 <body data-running="{running}" data-cooldown="{cooldown}">
@@ -399,6 +662,7 @@ if (document.body.dataset.running === "true") {{
   setButtonsDisabled(true);
   poll();
 }}
+{_AD_HOC_SCRIPT}
 </script>
 </body>
 </html>
@@ -497,20 +761,105 @@ def _render_calendars(entry) -> str:
     return f' <span class="cals">{escape(", ".join(entry.calendars))}</span>'
 
 
-def _render_day(day, selected: bool) -> str:
+def _render_day(day, selected: bool, calendar_names: tuple[str, ...] = ()) -> str:
     events = _render_entries(day.entries, "Keine Termine.")
-    fixed = _render_entries(day.fixed_entries, "Keine festen Termine.", show_calendars=False)
+    ad_hoc = _render_ad_hoc(day, calendar_names)
     rooms = "\n".join(_render_room(room) for room in day.rooms)
     hidden = "" if selected else " hidden"
     return f"""<section class="day-detail" data-date="{day.day.isoformat()}"{hidden}>
   <h2>{escape(day.heading)}</h2>
   <h3>Termine</h3>
   {events}
-  <h3>Feste Termine</h3>
-  {fixed}
+  {ad_hoc}
   <h3>Heizpläne</h3>
   {rooms}
 </section>"""
+
+
+def _render_ad_hoc(day, calendar_names: tuple[str, ...]) -> str:
+    return (
+        f'<div class="ad-hoc" data-date="{day.day.isoformat()}">'
+        f"{_render_ad_hoc_list(day.ad_hoc_entries)}"
+        f"{_render_ad_hoc_form(calendar_names)}"
+        f"{_render_ad_hoc_pick(day.ad_hoc_entries)}"
+        "</div>"
+    )
+
+
+def _render_ad_hoc_list(entries) -> str:
+    if not entries:
+        body = '<p class="empty">Keine Buchungen.</p>'
+        actions = '<button type="button" class="ad-hoc-add">Hinzufügen</button>'
+    else:
+        items = "\n".join(
+            "<li><span class=\"when\">"
+            f"{escape(entry.when)}</span>{_render_calendars(entry)}</li>"
+            for entry in entries
+        )
+        body = f'<ul class="events">\n{items}\n</ul>'
+        actions = (
+            '<button type="button" class="ad-hoc-add">Hinzufügen</button>'
+            '<button type="button" class="ad-hoc-edit-mode">Bearbeiten</button>'
+        )
+    return f"""<div class="ad-hoc-list">
+  <h3>Ad-hoc Buchungen</h3>
+  {body}
+  <div class="ad-hoc-actions">{actions}</div>
+</div>"""
+
+
+def _render_ad_hoc_form(calendar_names: tuple[str, ...]) -> str:
+    if calendar_names:
+        choices = "".join(
+            "<label><input type=\"checkbox\" name=\"calendar\" "
+            f'value="{escape(name, quote=True)}"> {escape(name)}</label>'
+            for name in calendar_names
+        )
+        calendars = f'<div class="ad-hoc-calendars">{choices}</div>'
+    else:
+        calendars = '<p class="empty">Keine Kalender konfiguriert.</p>'
+    return f"""<form class="ad-hoc-form" hidden>
+  <h3 class="ad-hoc-form-title">Neue Ad-hoc Buchung</h3>
+  <input type="hidden" name="id" value="">
+  <p class="ad-hoc-when">
+    <label>von <input type="time" name="start" required step="60"></label>
+    <label>bis <input type="time" name="end" required step="60"></label>
+  </p>
+  {calendars}
+  <p class="ad-hoc-error error" hidden></p>
+  <div class="ad-hoc-actions">
+    <button type="submit">Speichern</button>
+    <button type="button" class="ad-hoc-cancel">Abbrechen</button>
+  </div>
+</form>"""
+
+
+def _render_ad_hoc_pick(entries) -> str:
+    if not entries:
+        return ""
+    options = []
+    for index, entry in enumerate(entries):
+        checked = " checked" if index == 0 else ""
+        calendars = escape(json.dumps(list(entry.calendars), ensure_ascii=False), quote=True)
+        options.append(
+            "<label><input type=\"radio\" name=\"booking\" "
+            f'value="{escape(entry.id, quote=True)}" '
+            f'data-start="{escape(entry.start_clock, quote=True)}" '
+            f'data-end="{escape(entry.end_clock, quote=True)}" '
+            f'data-calendars="{calendars}"{checked}>'
+            f' <span class="when">{escape(entry.when)}</span>'
+            f"{_render_calendars(entry)}</label>"
+        )
+    return f"""<form class="ad-hoc-pick" hidden>
+  <h3>Ad-hoc Buchung bearbeiten oder löschen</h3>
+  {"".join(options)}
+  <p class="ad-hoc-error error" hidden></p>
+  <div class="ad-hoc-actions">
+    <button type="button" class="ad-hoc-edit">Bearbeiten</button>
+    <button type="button" class="ad-hoc-delete">Löschen</button>
+    <button type="button" class="ad-hoc-cancel">Abbrechen</button>
+  </div>
+</form>"""
 
 
 def _render_room(room) -> str:

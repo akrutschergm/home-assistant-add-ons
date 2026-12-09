@@ -1,6 +1,6 @@
 # Home Assistant add-ons
 
-Repository for the **Planned Heating with Tado°** add-on. It writes tado° heating schedules from fixed weekly schedules and iCal files or URLs.
+Repository for the **Planned Heating with Tado°** add-on. It writes tado° heating schedules from fixed weekly schedules, iCal files or URLs, and ad-hoc bookings.
 
 Add this repository in Home Assistant under **Settings → Add-ons → Add-on store → ⋮ → Repositories**:
 

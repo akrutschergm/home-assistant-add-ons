@@ -1,7 +1,7 @@
 ---
 name: "Planned heating with Tado°"
-description: "Continuously sets tado° heating schedules from fixed weekly schedules and iCal calendars."
-version: "0.6.3"
+description: "Continuously sets tado° heating schedules from fixed weekly schedules, iCal calendars, and ad-hoc bookings."
+version: "0.7.0"
 slug: "planned_heating"
 init: false
 arch:

@@ -4,7 +4,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
 
 import asyncio
-from datetime import datetime, time
+from datetime import datetime, timedelta, time
 from dateutil import tz
 import json
 import os
@@ -161,6 +161,144 @@ class WebUiTest(IsolatedAsyncioTestCase):
             self.assertEqual(response.status, 429)
         self.assertTrue(self.queue.empty())
         self.assertFalse(self.activity.busy)
+
+    def _write_calendars(self) -> None:
+        with open(self.config_file, "w", encoding="utf-8") as stream:
+            stream.write(
+                "schedules:\n"
+                "  - name: Grundtemperatur\n"
+                "    start: \"08:00:00\"\n"
+                "    end: \"18:00:00\"\n"
+                "    days_of_week: Mon\n"
+                "ical_calendars:\n"
+                "  - name: Saal\n"
+                "    source: https://example.invalid/saal.ics\n"
+                "  - name: Küche\n"
+                "    source: https://example.invalid/kueche.ics\n"
+                "assignments:\n"
+                "  - tadozone: Wohnzimmer\n"
+                "    calendar_names:\n"
+                "      - Saal\n"
+            )
+
+    async def test_ad_hoc_booking_is_saved_shown_and_updates_immediately(self):
+        self._write_calendars()
+        self.status.status.calendars_updated_at = datetime.now().astimezone()
+        tomorrow = (datetime.now().astimezone().date() + timedelta(days=1)).isoformat()
+        yesterday = (datetime.now().astimezone().date() - timedelta(days=1)).isoformat()
+
+        async with self.client.post("/api/ad-hoc-bookings", json={
+            "date": yesterday,
+            "start": "09:00",
+            "end": "12:00",
+            "calendar_names": ["Saal"],
+        }) as response:
+            rejected = await response.json()
+            self.assertEqual(response.status, 400)
+        self.assertIn("Vergangenheit", rejected["error"])
+        self.assertTrue(self.queue.empty())
+
+        async with self.client.post("/api/ad-hoc-bookings", json={
+            "date": tomorrow,
+            "start": "09:00",
+            "end": "12:00",
+            "calendar_names": ["Grundtemperatur"],
+        }) as response:
+            rejected = await response.json()
+            self.assertEqual(response.status, 400)
+        self.assertIn("vorhandene Kalender", rejected["error"])
+
+        async with self.client.post("/api/ad-hoc-bookings", json={
+            "date": tomorrow,
+            "start": "09:00",
+            "end": "12:30",
+            "calendar_names": ["Saal", "Küche"],
+        }) as response:
+            body = await response.json()
+            self.assertEqual(response.status, 200)
+        self.assertTrue(body["ok"])
+        self.assertEqual(len(body["id"]), 32)
+        message = self.queue.get_nowait()
+        self.assertTrue(message.manual_refresh)
+        self.assertFalse(message.full_update)
+        self.assertTrue(self.queue.empty())
+
+        async with self.client.post("/api/ad-hoc-bookings", json={
+            "date": tomorrow,
+            "start": "19:00",
+            "end": "21:30",
+            "calendar_names": ["Küche"],
+        }) as response:
+            self.assertEqual(response.status, 200)
+        self.assertTrue(self.queue.empty())
+
+        async with self.client.get("/") as response:
+            text = await response.text()
+        self.assertIn("09:00–12:30", text)
+        self.assertIn("19:00–21:30", text)
+        self.assertIn("Saal, Küche", text)
+        self.assertIn("Ad-hoc Buchungen", text)
+        self.assertNotIn("Feste Termine", text)
+        self.assertIn('value="Saal"', text)
+        self.assertNotIn('value="Grundtemperatur"', text)
+
+        booking_id = body["id"]
+        async with self.client.put(f"/api/ad-hoc-bookings/{booking_id}", json={
+            "date": tomorrow,
+            "start": "10:00",
+            "end": "11:00",
+            "calendar_names": ["Saal"],
+        }) as response:
+            updated = await response.json()
+            self.assertEqual(response.status, 200)
+        self.assertEqual(updated["id"], booking_id)
+
+        async with self.client.post("/api/ad-hoc-bookings", json={
+            "date": tomorrow,
+            "start": "12:00",
+            "end": "09:00",
+            "calendar_names": ["Saal"],
+        }) as response:
+            rejected = await response.json()
+            self.assertEqual(response.status, 400)
+        self.assertIn("Endzeit", rejected["error"])
+
+        async with self.client.delete(f"/api/ad-hoc-bookings/{booking_id}") as response:
+            self.assertEqual(response.status, 200)
+        async with self.client.delete(f"/api/ad-hoc-bookings/{booking_id}") as response:
+            self.assertEqual(response.status, 404)
+
+        self.activity.begin(True)
+        self.activity.end()
+        self.activity.running = True
+        async with self.client.delete("/api/ad-hoc-bookings/" + "c" * 32) as response:
+            missing = await response.json()
+            self.assertEqual(response.status, 404)
+        self.assertFalse(self.activity.refresh_queued)
+
+        with open(os.path.join(self.directory.name, "ad_hoc_bookings.json"), encoding="utf-8") as stream:
+            stored = json.load(stream)
+        self.assertEqual(len(stored["bookings"]), 1)
+        self.assertEqual(stored["bookings"][0]["start"], "19:00:00")
+
+    async def test_ad_hoc_change_while_a_run_is_active_queues_one_follow_up(self):
+        self._write_calendars()
+        self.activity.running = True
+        tomorrow = (datetime.now().astimezone().date() + timedelta(days=1)).isoformat()
+        payload = {
+            "date": tomorrow,
+            "start": "09:00",
+            "end": "10:00",
+            "calendar_names": ["Saal"],
+        }
+        async with self.client.post("/api/ad-hoc-bookings", json=payload) as response:
+            self.assertEqual(response.status, 200)
+        self.assertTrue(self.activity.refresh_queued)
+        self.assertEqual(self.queue.qsize(), 1)
+
+        async with self.client.post("/api/ad-hoc-bookings", json=payload) as response:
+            self.assertEqual(response.status, 200)
+        self.assertEqual(self.queue.qsize(), 1)
 
 
 if __name__ == "__main__":

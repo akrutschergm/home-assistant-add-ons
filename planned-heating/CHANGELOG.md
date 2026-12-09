@@ -1,17 +1,19 @@
 # Changelog
 
-## 0.6.3
+## 0.7.0
 
-2026-12-08
+2026-12-09
 
 ### Added
 
 - Optional `outtro` in Markdown, shown after the update buttons on the sidebar page and the direct page. The week overview and the selected day follow it.
+- Ad-hoc bookings with a date, a start and an end time, and one or more iCal calendars. Fixed schedules cannot be selected. An end in the past is rejected. They are stored in the data directory and heat the rooms of those calendars in addition to the calendar entries. The selected day can add, edit, and delete them, and a change updates the schedules immediately. A regular update deletes bookings from before today.
 
 ### Changed
 
 - **Breaking:** `home_assistant_url` is removed. The Home Assistant link belongs in `outtro`.
 - **Breaking:** ChurchTools resource bookings are removed. Schedules come from fixed weekly blocks and iCal calendars. Drop the `churchtools` option.
+- The day view shows ad-hoc bookings instead of fixed schedules.
 
 ## 0.6.2
 

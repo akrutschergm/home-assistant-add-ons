@@ -51,7 +51,7 @@ $env:PYTHONPATH = "planned-heating/src"
 python planned-heating/src/main.py -c planned-heating/config/sample.yaml -d .cache --log-level INFO
 ```
 
-`-d` / `--data-dir` must already exist. It holds `tado_refresh_token.json`, `tado_schedules.json`, `ical_calendar_events.json`, and `ui_status.json`. Without `-d`, those files go to `./.cache` under the current working directory.
+`-d` / `--data-dir` must already exist. It holds `tado_refresh_token.json`, `tado_schedules.json`, `ical_calendar_events.json`, `ad_hoc_bookings.json`, and `ui_status.json`. Without `-d`, those files go to `./.cache` under the current working directory.
 
 - `-c` / `--config-file`: YAML (`.yaml`, `.yml`) or JSON settings. The process has no built-in config path.
 - `--log-level`: `DEBUG`, `INFO`, `WARNING`, `ERROR`, or `CRITICAL`. Default is `INFO`.
