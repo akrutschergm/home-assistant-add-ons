@@ -53,18 +53,11 @@ class ICalSettings(BaseModel):
     name: str
 
 
-class ChurchToolsSettings(BaseModel):
-    url: Optional[str] = None
-    username: Optional[str] = None
-    password: Optional[str] = None
-
-
 class CoreSettings(BaseModel):
     polling_minutes: Optional[int] = 15
     full_update_on_first_run: Optional[bool] = True
     schedules: Optional[List[SchedulesSettings]] = []
     ical_calendars: Optional[List[ICalSettings]] = []
-    churchtools: Optional[ChurchToolsSettings] = None
     heating: Optional[HeatingSettings] = None
     assignments: List[AssignmentSettings] = []
     intro: Optional[str] = None

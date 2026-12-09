@@ -1,5 +1,5 @@
 class CalendarRetrievalError(Exception):
-    """iCal or ChurchTools retrieval failed. The cause stays in the log."""
+    """iCal retrieval failed. The cause stays in the log."""
 
 
 class TadoCommunicationError(Exception):

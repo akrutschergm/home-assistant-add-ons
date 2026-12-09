@@ -4,7 +4,7 @@ from typing import Dict, Optional
 
 
 class Event(BaseModel):
-    """Models a PyDantic serializeable ChurchTools event.
+    """A calendar event that can be serialized with Pydantic.
     """
     start: datetime
     end: datetime

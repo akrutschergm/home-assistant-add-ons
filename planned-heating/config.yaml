@@ -1,6 +1,6 @@
 ---
 name: "Planned heating with Tado°"
-description: "Continuously sets tado° heating shedules according to ChurchTools resource bookings."
+description: "Continuously sets tado° heating schedules from fixed weekly schedules and iCal calendars."
 version: "0.6.3"
 slug: "planned_heating"
 init: false
@@ -21,7 +21,6 @@ options:
   ical_calendars:
     - name: "Meeting Room Bookings"
       source: "https://example.com/ical/metering_room_bookings.ics"
-  churchtools: {}
   heating:
     cold: 17.0
     warm: 20
@@ -46,10 +45,6 @@ schema:
   ical_calendars:
     - name: str?
       source: url?
-  churchtools:
-    url: url?
-    username: email?
-    password: password?
   heating:
     cold: "float(0.0,25.0)?"
     warm: "float(0.0,25.0)?"

@@ -11,6 +11,7 @@
 ### Changed
 
 - **Breaking:** `home_assistant_url` is removed. The Home Assistant link belongs in `outtro`.
+- **Breaking:** ChurchTools resource bookings are removed. Schedules come from fixed weekly blocks and iCal calendars. Drop the `churchtools` option.
 
 ## 0.6.2
 

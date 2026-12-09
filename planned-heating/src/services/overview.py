@@ -226,7 +226,6 @@ def build_overview(
     fixed = _fixed_schedules(config, shown_days[0], shown_days[-1])
     bookings = [
         _read_events(os.path.join(directory, "ical_calendar_events.json")),
-        _read_events(os.path.join(directory, "churchtools_resource_events.json")),
     ]
     home = _read_home_schedules(os.path.join(directory, "tado_schedules.json"))
     days = tuple(

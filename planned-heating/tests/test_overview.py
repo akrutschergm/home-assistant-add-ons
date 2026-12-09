@@ -107,14 +107,14 @@ class OverviewEntriesTest(unittest.TestCase):
 
     def test_build_includes_fixed_schedules_cache_files_and_zone_order(self):
         with tempfile.TemporaryDirectory() as directory:
-            self._write_json(os.path.join(directory, "ical_calendar_events.json"), _events(
-                "Jugend",
-                [Event(start=_at(MONDAY, 19), end=_at(MONDAY, 21), name="Plan")],
-            ))
-            self._write_json(os.path.join(directory, "churchtools_resource_events.json"), _events(
-                "Saal",
-                [Event(start=_at(MONDAY, 10), end=_at(MONDAY, 11), name="Chor")],
-            ))
+            self._write_json(os.path.join(directory, "ical_calendar_events.json"), AllCalendarEvents(events={
+                "Jugend": CalendarEvents(name="Jugend", events=[
+                    Event(start=_at(MONDAY, 19), end=_at(MONDAY, 21), name="Plan"),
+                ]),
+                "Saal": CalendarEvents(name="Saal", events=[
+                    Event(start=_at(MONDAY, 10), end=_at(MONDAY, 11), name="Chor"),
+                ]),
+            }))
             self._write_json(os.path.join(directory, "tado_schedules.json"), self._home_schedules())
 
             config = CoreSettings(

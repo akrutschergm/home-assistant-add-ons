@@ -1,12 +1,10 @@
 from adapter import event_generator
-import adapter.churchtools
 from adapter.tado import TadoAdapter
 from adapter.tadocache import CachingTadoAdapter
 from adapter.ical_retriever import ICalRetriever
 from adapter.event_generator import EventGenerator
 import asyncio
 from datetime import date, datetime, time, timedelta
-from functools import reduce
 import logging, logging.handlers
 from models.events import AllCalendarEvents
 from models.schedules import DailySchedule
@@ -130,12 +128,6 @@ class Worker:
                     .retrieve_events(from_date, to_date)
             all_events.events.update(all_calendar_events.events)
 
-        if self.settings.churchtools and self.settings.churchtools.url:
-            potential_resource_names = reduce(lambda acc, a: acc.union(set(a.calendar_names)), self.settings.assignments, set())
-            all_resources_events, _resources_having_updates = \
-                adapter.churchtools.ResourceBookingsRetriever(self.settings.churchtools, data_dir=self.data_dir) \
-                    .retrieve_events(potential_resource_names, from_date, to_date)
-            all_events.events.update(all_resources_events.events)
 
     def generate_schedules_for_all_zones(self, all_resources_events: AllCalendarEvents, from_date: date, tado: TadoAdapter) -> HomeSchedules:
 

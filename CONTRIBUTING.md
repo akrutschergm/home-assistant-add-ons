@@ -51,7 +51,7 @@ $env:PYTHONPATH = "planned-heating/src"
 python planned-heating/src/main.py -c planned-heating/config/sample.yaml -d .cache --log-level INFO
 ```
 
-`-d` / `--data-dir` must already exist. It holds `tado_refresh_token.json`, `tado_schedules.json`, `ical_calendar_events.json`, `churchtools_resource_events.json`, and `ui_status.json`. Without `-d`, those files go to `./.cache` under the current working directory.
+`-d` / `--data-dir` must already exist. It holds `tado_refresh_token.json`, `tado_schedules.json`, `ical_calendar_events.json`, and `ui_status.json`. Without `-d`, those files go to `./.cache` under the current working directory.
 
 - `-c` / `--config-file`: YAML (`.yaml`, `.yml`) or JSON settings. The process has no built-in config path.
 - `--log-level`: `DEBUG`, `INFO`, `WARNING`, `ERROR`, or `CRITICAL`. Default is `INFO`.
@@ -64,7 +64,7 @@ Startup logs in to tado through the device flow. A pending device prints a verif
 
 ## Configurations
 
-The repository ships one runtime example, `planned-heating/config/sample.yaml`. It points at `https://example.com/ical/metering_room_bookings.ics`, leaves `churchtools` empty, and assigns the zones `Office Room` and `Meeting Room`. Copy it to an untracked file such as `planned-heating/config/home.yaml` and replace the placeholder URL, credentials, and zone names before using a real home.
+The repository ships one runtime example, `planned-heating/config/sample.yaml`. It points at `https://example.com/ical/metering_room_bookings.ics` and assigns the zones `Office Room` and `Meeting Room`. Copy it to an untracked file such as `planned-heating/config/home.yaml` and replace the placeholder URL, credentials, and zone names before using a real home.
 
 `.vscode/launch.json` launches `planned-heating/src/main.py` with `-c ./planned-heating/config/home.yaml` and `-l ./.log/home.log`. Create that YAML file and the `.log` directory first. The launch configuration does not set `PYTHONPATH`; point it at `planned-heating/src`, otherwise `import services` fails. This debugger session performs the same tado login and schedule writes as the command above.
 
