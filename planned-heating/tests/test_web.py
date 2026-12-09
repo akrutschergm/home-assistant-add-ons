@@ -15,6 +15,7 @@ from aiohttp.test_utils import TestClient, TestServer
 from models.events import AllCalendarEvents, CalendarEvents, Event
 from services.activity import Activity
 from services.overview import format_day_heading, format_timestamp
+from services.runerror import INTERNAL_MESSAGE
 from services.uistatus import UiStatusStore
 from services.web import create_app
 
@@ -84,6 +85,19 @@ class WebUiTest(IsolatedAsyncioTestCase):
         self.assertIn("Vollständig aktualisieren", text)
         self.assertIn("Noch kein Heizplan.", text)
         self.assertNotIn("home_assistant_url", text)
+
+    async def test_broken_page_build_names_internal_processing_without_the_exception(self):
+        with open(self.config_file, "w", encoding="utf-8") as stream:
+            stream.write("assignments:\n  - calendar_names: []\n")
+
+        async with self.client.get("/") as response:
+            text = await response.text()
+            self.assertEqual(response.status, 200)
+
+        self.assertIn(f"Aktualisierung fehlgeschlagen: {INTERNAL_MESSAGE}", text)
+        self.assertNotIn("tadozone", text)
+        self.assertNotIn("Field required", text)
+        self.assertIsNone(self.status.status.last_error)
 
     async def test_index_shows_the_outtro_link(self):
         with open(self.config_file, "a", encoding="utf-8") as stream:

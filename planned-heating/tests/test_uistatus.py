@@ -7,6 +7,11 @@ from datetime import datetime, timedelta, timezone
 import tempfile
 import unittest
 
+from services.runerror import (
+    INTERNAL_MESSAGE,
+    CalendarRetrievalError,
+    TadoCommunicationError,
+)
 from services.uistatus import UiStatusStore
 
 
@@ -27,13 +32,33 @@ class UiStatusStoreTest(unittest.TestCase):
             reloaded = UiStatusStore(directory)
             self.assertEqual(reloaded.status.calendars_updated_at, calendar_time)
             self.assertIsNone(reloaded.status.tado_updated_at)
-            self.assertEqual(reloaded.status.last_error, "tado down")
+            self.assertEqual(reloaded.status.last_error, INTERNAL_MESSAGE)
+            self.assertNotIn("tado down", reloaded.status.last_error)
 
             reloaded.record_success(True, now=tado_time)
             stored = UiStatusStore(directory)
             self.assertEqual(stored.status.calendars_updated_at, tado_time)
             self.assertEqual(stored.status.tado_updated_at, tado_time)
             self.assertIsNone(stored.status.last_error)
+
+    def test_failure_text_names_the_system_and_hides_the_exception(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = UiStatusStore(directory)
+            store.record_failure(CalendarRetrievalError())
+            self.assertEqual(
+                store.status.last_error,
+                "Fehler beim Abruf der Kalenderdaten. Bitte wende dich an die Ansprechperson.",
+            )
+
+            store.record_failure(TadoCommunicationError())
+            self.assertEqual(
+                store.status.last_error,
+                "Fehler bei der Kommunikation mit Tado°. Bitte wende dich an die Ansprechperson.",
+            )
+
+            store.record_failure(RuntimeError("Bearer secret-token"))
+            self.assertEqual(store.status.last_error, INTERNAL_MESSAGE)
+            self.assertNotIn("secret-token", store.status.last_error)
 
 
 if __name__ == "__main__":

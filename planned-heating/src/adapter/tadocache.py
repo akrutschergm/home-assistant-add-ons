@@ -4,6 +4,7 @@ from adapter.tado import TadoAdapter, get_tado_day_type
 from models.schedules import DailySchedule
 from models.tadoschedules import HomeSchedules, ZoneSchedules
 import os
+from services.runerror import TadoCommunicationError
 
 
 class CachingTadoAdapter:
@@ -29,7 +30,7 @@ class CachingTadoAdapter:
         wrote = False
         if self.full_update:
             if home_schedules.schedules:
-                self.tado_adapter.set_schedules_for_all_zones(home_schedules)
+                self._call_tado(lambda: self.tado_adapter.set_schedules_for_all_zones(home_schedules))
                 wrote = True
         else:
             for zone_schedules in home_schedules.schedules.values():
@@ -42,7 +43,7 @@ class CachingTadoAdapter:
 
     def set_schedules_for_zone(self, zone_schedules: ZoneSchedules) -> bool:
         if self.full_update:
-            self.tado_adapter.set_schedules_for_zone(zone_schedules)
+            self._call_tado(lambda: self.tado_adapter.set_schedules_for_zone(zone_schedules))
             return True
 
         current_schedules = self._get_current_schedules()
@@ -63,7 +64,8 @@ class CachingTadoAdapter:
 
     def set_schedule_for_zone_and_day(self, zone_name: str, zone_id: int, weekday: int, schedule: DailySchedule) -> bool:
         if self.full_update:
-            self.tado_adapter.set_schedule_for_zone_and_day(zone_name, zone_id, weekday, schedule)
+            self._call_tado(lambda: self.tado_adapter.set_schedule_for_zone_and_day(
+                zone_name, zone_id, weekday, schedule))
             return True
 
         current_schedules = self._get_current_schedules()
@@ -77,8 +79,16 @@ class CachingTadoAdapter:
             self.logger.debug('Schedule for Tado zone "%s" (%d) is up to date for %s.', zone_name, zone_id, day_type)
             return False
 
-        self.tado_adapter.set_schedule_for_zone_and_day(zone_name, zone_id, weekday, schedule)
+        self._call_tado(lambda: self.tado_adapter.set_schedule_for_zone_and_day(
+            zone_name, zone_id, weekday, schedule))
         return True
+
+
+    def _call_tado(self, action):
+        try:
+            return action()
+        except Exception as exc:
+            raise TadoCommunicationError() from exc
 
 
     def _get_current_schedules(self) -> HomeSchedules:

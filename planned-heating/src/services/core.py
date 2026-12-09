@@ -13,6 +13,7 @@ from models.schedules import DailySchedule
 from models.settings import CoreSettings
 from models.tadoschedules import ZoneSchedules, HomeSchedules
 from services.activity import Activity
+from services.runerror import CalendarRetrievalError
 from services.uistatus import UiStatusStore
 import time
 
@@ -103,20 +104,10 @@ class Worker:
                 EventGenerator(self.settings.schedules) \
                     .generate_events(from_date, to_date)
 
-        # retrieve events from iCal calendars
-        if self.settings.ical_calendars:
-            all_calendar_events, _calendars_having_updates = \
-                ICalRetriever(self.settings.ical_calendars, data_dir=self.data_dir) \
-                    .retrieve_events(from_date, to_date)
-            all_events.events.update(all_calendar_events.events)
-
-        # retrieve bookings from ChurchTools resources
-        if self.settings.churchtools and self.settings.churchtools.url:
-            potential_resource_names = reduce(lambda acc, a: acc.union(set(a.calendar_names)), self.settings.assignments, set()) 
-            all_resources_events, _resources_having_updates = \
-                adapter.churchtools.ResourceBookingsRetriever(self.settings.churchtools, data_dir=self.data_dir) \
-                    .retrieve_events(potential_resource_names, from_date, to_date)
-            all_events.events.update(all_resources_events.events)
+        try:
+            self._retrieve_calendar_events(all_events, from_date, to_date)
+        except Exception as exc:
+            raise CalendarRetrievalError() from exc
 
         if message.full_update:
             self.logger.info('Performing a full update of all Tado zones.')
@@ -131,6 +122,20 @@ class Worker:
         self.logger.debug('Updated set of schedules: %s', home_schedules)
         return tado.set_schedules_for_all_zones(home_schedules)
 
+
+    def _retrieve_calendar_events(self, all_events: AllCalendarEvents, from_date: date, to_date: date) -> None:
+        if self.settings.ical_calendars:
+            all_calendar_events, _calendars_having_updates = \
+                ICalRetriever(self.settings.ical_calendars, data_dir=self.data_dir) \
+                    .retrieve_events(from_date, to_date)
+            all_events.events.update(all_calendar_events.events)
+
+        if self.settings.churchtools and self.settings.churchtools.url:
+            potential_resource_names = reduce(lambda acc, a: acc.union(set(a.calendar_names)), self.settings.assignments, set())
+            all_resources_events, _resources_having_updates = \
+                adapter.churchtools.ResourceBookingsRetriever(self.settings.churchtools, data_dir=self.data_dir) \
+                    .retrieve_events(potential_resource_names, from_date, to_date)
+            all_events.events.update(all_resources_events.events)
 
     def generate_schedules_for_all_zones(self, all_resources_events: AllCalendarEvents, from_date: date, tado: TadoAdapter) -> HomeSchedules:
 

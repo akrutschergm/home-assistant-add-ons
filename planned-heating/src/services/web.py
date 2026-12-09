@@ -21,6 +21,7 @@ from services.overview import (
     format_week_range,
     temperature_color,
 )
+from services.runerror import user_facing_message
 from services.uistatus import UiStatusStore
 
 
@@ -86,7 +87,7 @@ def load_overview(app: web.Application) -> Overview:
             calendars_updated_at=status_store.status.calendars_updated_at,
             tado_updated_at=status_store.status.tado_updated_at,
             running=activity.busy,
-            last_error=str(exc).strip() or exc.__class__.__name__,
+            last_error=user_facing_message(exc),
             days=(),
         )
 
