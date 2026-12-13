@@ -1,6 +1,7 @@
 ---
 name: "Planned heating with Tado°"
 description: "Continuously sets tado° heating schedules from fixed weekly schedules, iCal calendars, and ad-hoc bookings."
+# Application installed by the image: github.com/akrutschergm/planned-heating tag v0.7.0 (Dockerfile ARG APP_VERSION).
 version: "0.7.0"
 slug: "planned_heating"
 init: false

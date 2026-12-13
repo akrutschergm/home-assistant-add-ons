@@ -1,25 +1,21 @@
 FROM ghcr.io/home-assistant/base:3.24
 
-# Install requirements for add-on
-#RUN apk update && apk upgrade --no-cache && \
-RUN apk add python3 py3-pip
+# Pin of https://github.com/akrutschergm/planned-heating
+ARG APP_VERSION=0.7.0
+ARG APP_REPOSITORY=akrutschergm/planned-heating
 
-# set the working directory in the container
+RUN apk add --no-cache python3 py3-pip
+
 WORKDIR /code
 
-# copy the dependencies file to the working directory
-COPY requirements.txt .
+RUN python3 -c "import urllib.request; urllib.request.urlretrieve('https://github.com/${APP_REPOSITORY}/archive/refs/tags/v${APP_VERSION}.tar.gz', '/tmp/app.tar.gz')" \
+    && mkdir -p /tmp/app \
+    && tar -xzf /tmp/app.tar.gz -C /tmp/app --strip-components=1 \
+    && pip install --no-cache-dir --break-system-packages -r /tmp/app/requirements.txt \
+    && cp -a /tmp/app/src/. /code/ \
+    && rm -rf /tmp/app /tmp/app.tar.gz
 
-# install dependencies
-#RUN pip install --no-cache-dir -r requirements.txt
-RUN pip install --no-cache-dir --break-system-packages -r requirements.txt
-
-# copy the content of the local src directory to the working directory
-COPY src/ .
-
-# Copy data for add-on
 COPY run.sh /
-RUN chmod a+x /run.sh
+RUN sed -i 's/\r$//' /run.sh && chmod a+x /run.sh
 
 CMD [ "/run.sh" ]
-

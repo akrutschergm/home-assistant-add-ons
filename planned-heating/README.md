@@ -2,4 +2,4 @@
 
 Continuously sets tado° heating schedules from fixed weekly schedules, iCal calendars, and ad-hoc bookings.
 
-Local setup needs Python 3.11 to 3.15.
+The image installs a pinned release of the [Planned Heating](https://github.com/akrutschergm/planned-heating) application. Home Assistant options are the application settings.

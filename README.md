@@ -1,6 +1,6 @@
 # Home Assistant add-ons
 
-Repository for the **Planned Heating with Tado°** add-on. It writes tado° heating schedules from fixed weekly schedules, iCal files or URLs, and ad-hoc bookings.
+Repository for publishing Home Assistant add-ons.
 
 Add this repository in Home Assistant under **Settings → Add-ons → Add-on store → ⋮ → Repositories**:
 
@@ -8,16 +8,10 @@ Add this repository in Home Assistant under **Settings → Add-ons → Add-on st
 https://github.com/akrutschergm/planned-heating-with-tado-ha-add-on
 ```
 
-The add-on lives in [`planned-heating`](planned-heating/). Configuration schema: [`planned-heating/config.yaml`](planned-heating/config.yaml). Sample config: [`planned-heating/config/sample.yaml`](planned-heating/config/sample.yaml). Changelog: [`planned-heating/CHANGELOG.md`](planned-heating/CHANGELOG.md).
+## Planned Heating with Tado°
 
-Local setup needs **Python 3.11–3.15**. On Windows:
+The add-on lives in [`planned-heating`](planned-heating/). It installs [planned-heating](https://github.com/akrutschergm/planned-heating) at the tag pinned by `APP_VERSION` in [`planned-heating/Dockerfile`](planned-heating/Dockerfile). Options and ingress: [`planned-heating/config.yaml`](planned-heating/config.yaml). Changelog for the update dialog: [`planned-heating/CHANGELOG.md`](planned-heating/CHANGELOG.md).
 
-```powershell
-python -m venv .venv
-.\.venv\Scripts\activate
-pip install -r .\planned-heating\requirements.txt
-```
-
-How to run and test it: [CONTRIBUTING.md](CONTRIBUTING.md).
+How to build it in the dev container: [CONTRIBUTING.md](CONTRIBUTING.md).
 
 Maintainer: Andreas Krutscher. License: MIT.
